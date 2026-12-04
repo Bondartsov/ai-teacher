@@ -1,0 +1,2352 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Cormorant Garamond | italic 400 | cyrillic */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-400-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cormorant Garamond | italic 400 | latin */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-400-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Cormorant Garamond | normal 400 | cyrillic */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-400-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cormorant Garamond | normal 400 | latin */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Cormorant Garamond | normal 500 | cyrillic */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-500-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cormorant Garamond | normal 500 | latin */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Cormorant Garamond | normal 600 | cyrillic */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-600-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cormorant Garamond | normal 600 | latin */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Cormorant Garamond | normal 700 | cyrillic */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-700-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Cormorant Garamond | normal 700 | latin */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Golos Text | normal 400 | cyrillic */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/golos-text-400-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Golos Text | normal 400 | latin */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/golos-text-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Golos Text | normal 500 | cyrillic */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/golos-text-500-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Golos Text | normal 500 | latin */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/golos-text-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Golos Text | normal 600 | cyrillic */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/golos-text-600-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Golos Text | normal 600 | latin */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/golos-text-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Golos Text | normal 700 | cyrillic */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/golos-text-700-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Golos Text | normal 700 | latin */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/golos-text-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* JetBrains Mono | normal 400 | cyrillic */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-400-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* JetBrains Mono | normal 400 | latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* JetBrains Mono | normal 500 | cyrillic */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-500-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* JetBrains Mono | normal 500 | latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* JetBrains Mono | normal 600 | cyrillic */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-600-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* JetBrains Mono | normal 600 | latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Токены темы «ночная обсерватория»
+   Тёмная тема — по умолчанию. Светлая — запасная, без потери AA.
+   ───────────────────────────────────────────────────────────── */
+:root,
+[data-theme='dark'] {
+  --ink-950: 7 10 18;
+  --ink-900: 12 18 32;
+  --ink-850: 16 23 40;
+  --ink-800: 18 26 43;
+  --ink-700: 24 32 50;
+  --ink-600: 34 44 66;
+  --parchment: 236 232 223;
+  --muted: 169 178 194;
+  --faint: 124 135 154;
+  --brass: 232 177 92;
+  --brass-soft: 248 214 156;
+  --brass-deep: 170 121 46;
+  --good: 116 211 160;
+  --warn: 240 162 62;
+  --bad: 242 125 125;
+  --line: rgba(236, 232, 223, 0.1);
+  --line-strong: rgba(236, 232, 223, 0.22);
+  --atlas-star: rgba(236, 232, 223, 0.82);
+  --atlas-line: rgba(232, 177, 92, 0.26);
+  --atlas-line-strong: rgba(232, 177, 92, 0.52);
+  --atlas-glow-1: rgba(92, 118, 255, 0.2);
+  --atlas-glow-2: rgba(72, 222, 198, 0.12);
+  --grain-opacity: 0.045;
+  --node-bg: rgba(12, 18, 32, 0.92);
+  --node-bg-hover: rgba(18, 26, 43, 0.98);
+  --panel-bg: rgba(12, 18, 32, 0.88);
+  --shadow-color: 0 0 0;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --ink-950: 241 236 226;
+  --ink-900: 251 248 241;
+  --ink-850: 255 253 248;
+  --ink-800: 246 241 231;
+  --ink-700: 235 228 215;
+  --ink-600: 218 209 193;
+  --parchment: 29 34 44;
+  --muted: 75 82 100;
+  --faint: 95 104 118;
+  --brass: 131 87 15;
+  --brass-soft: 122 82 18;
+  --brass-deep: 188 141 61;
+  --good: 20 114 74;
+  --warn: 138 90 8;
+  --bad: 169 47 53;
+  --line: rgba(29, 34, 44, 0.14);
+  --line-strong: rgba(29, 34, 44, 0.28);
+  --atlas-star: rgba(54, 46, 35, 0.76);
+  --atlas-line: rgba(131, 87, 15, 0.4);
+  --atlas-line-strong: rgba(131, 87, 15, 0.72);
+  --atlas-glow-1: rgba(92, 108, 214, 0.24);
+  --atlas-glow-2: rgba(48, 158, 138, 0.18);
+  --grain-opacity: 0.062;
+  --node-bg: rgba(251, 248, 241, 0.94);
+  --node-bg-hover: rgba(255, 253, 246, 1);
+  --panel-bg: rgba(251, 248, 241, 0.92);
+  --shadow-color: 20 25 35;
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    @apply scroll-smooth;
+  }
+
+  body {
+    @apply min-h-screen bg-ink-950 font-sans text-parchment antialiased;
+    background-image:
+      radial-gradient(1200px 700px at 82% -10%, rgb(var(--brass) / 0.07), transparent 60%),
+      radial-gradient(900px 600px at 8% 8%, rgb(88 122 168 / 0.09), transparent 62%),
+      radial-gradient(800px 500px at 50% 110%, rgb(120 96 170 / 0.06), transparent 65%);
+    background-attachment: fixed;
+  }
+
+  /* Звёздное поле: один фиксированный слой, не мешает анимациям. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.5;
+    background-image:
+      radial-gradient(1.2px 1.2px at 12% 24%, rgb(var(--parchment) / 0.5), transparent 60%),
+      radial-gradient(1px 1px at 28% 68%, rgb(var(--parchment) / 0.35), transparent 60%),
+      radial-gradient(1.4px 1.4px at 44% 18%, rgb(var(--brass) / 0.5), transparent 60%),
+      radial-gradient(1px 1px at 63% 42%, rgb(var(--parchment) / 0.3), transparent 60%),
+      radial-gradient(1.6px 1.6px at 78% 12%, rgb(var(--parchment) / 0.45), transparent 60%),
+      radial-gradient(1px 1px at 88% 62%, rgb(var(--brass) / 0.35), transparent 60%),
+      radial-gradient(1.2px 1.2px at 36% 88%, rgb(var(--parchment) / 0.3), transparent 60%),
+      radial-gradient(1px 1px at 72% 82%, rgb(var(--parchment) / 0.35), transparent 60%);
+  }
+
+  /* Тонкая картографическая сетка. */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.16;
+    background-image:
+      linear-gradient(to right, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+    background-size: 96px 96px;
+    mask-image: radial-gradient(circle at 50% 30%, black 0%, transparent 78%);
+  }
+
+  ::selection {
+    background: rgb(var(--brass) / 0.32);
+    color: rgb(var(--parchment));
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--brass));
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  button,
+  [role='button'] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ink-600)) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--ink-600));
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer components {
+  .shell {
+    @apply mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8;
+  }
+
+  .surface {
+    background: var(--panel-bg);
+    border: 1px solid var(--line);
+    @apply rounded-2xl backdrop-blur-xl;
+  }
+
+  .surface-solid {
+    @apply rounded-2xl border border-[color:var(--line)] bg-ink-850;
+  }
+
+  .hairline {
+    border-color: var(--line);
+  }
+
+  .eyebrow {
+    @apply font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-brass;
+  }
+
+  .display-title {
+    @apply font-display text-4xl font-medium leading-[1.02] tracking-tight text-parchment sm:text-5xl lg:text-6xl;
+  }
+
+  .btn {
+    @apply inline-flex min-h-[40px] select-none items-center justify-center gap-2 rounded-[10px] border px-4 py-2 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45;
+    border-color: var(--line-strong);
+    color: rgb(var(--parchment));
+  }
+
+  .btn:hover:not(:disabled) {
+    background: rgb(var(--parchment) / 0.06);
+  }
+
+  .btn-primary {
+    @apply border-transparent text-ink-950;
+    background: rgb(var(--brass));
+    box-shadow: 0 10px 30px -14px rgb(var(--brass) / 0.55);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: rgb(var(--brass) / 0.88);
+  }
+
+  .btn-ghost {
+    @apply border-transparent text-muted;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    color: rgb(var(--parchment));
+    background: rgb(var(--parchment) / 0.06);
+  }
+
+  .btn-danger {
+    @apply border-transparent text-ink-950;
+    background: rgb(var(--bad));
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: rgb(var(--bad) / 0.85);
+  }
+
+  .btn-sm {
+    @apply min-h-[32px] rounded-lg px-3 py-1 text-xs;
+  }
+
+  .field {
+    @apply flex flex-col gap-1.5;
+  }
+
+  .label {
+    @apply font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted;
+  }
+
+  .input,
+  .textarea,
+  .select {
+    @apply w-full rounded-[10px] border bg-ink-900 px-3 py-2 text-sm text-parchment placeholder:text-faint focus:border-brass/80 focus:outline-none focus:ring-2 focus:ring-brass/15;
+    border-color: var(--line);
+  }
+
+  .textarea {
+    @apply min-h-[96px] resize-y leading-relaxed;
+  }
+
+  .select {
+    @apply appearance-none pr-8;
+    background-image: linear-gradient(45deg, transparent 50%, rgb(var(--muted)) 50%),
+      linear-gradient(135deg, rgb(var(--muted)) 50%, transparent 50%);
+    background-position:
+      calc(100% - 16px) calc(50% - 2px),
+      calc(100% - 11px) calc(50% - 2px);
+    background-size:
+      5px 5px,
+      5px 5px;
+    background-repeat: no-repeat;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em];
+    border-color: var(--line-strong);
+    color: rgb(var(--muted));
+  }
+
+  .kbd {
+    @apply inline-flex min-w-[22px] items-center justify-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] text-muted;
+    border-color: var(--line-strong);
+    background: rgb(var(--parchment) / 0.04);
+  }
+
+  .link-underline {
+    @apply underline decoration-brass/40 underline-offset-4 transition-colors hover:decoration-brass;
+  }
+
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--line-strong), transparent);
+  }
+
+  .toast {
+    @apply pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-lift;
+    border-color: var(--line-strong);
+    background: rgb(var(--ink-850) / 0.96);
+    backdrop-filter: blur(16px);
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-ink-700/70;
+  }
+
+  .admin-table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+
+  .admin-table th {
+    @apply border-b px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-faint;
+    border-color: var(--line);
+  }
+
+  .admin-table td {
+    @apply border-b px-3 py-2.5 align-top text-muted;
+    border-color: var(--line);
+  }
+
+  .admin-table tr:hover td {
+    background: rgb(var(--parchment) / 0.025);
+  }
+
+  /* ── Markdown ─────────────────────────────────────────────── */
+  .md-body {
+    @apply text-[15px] leading-7 text-muted;
+    overflow-wrap: anywhere;
+  }
+
+  .md-body > * + * {
+    @apply mt-4;
+  }
+
+  .md-body h1,
+  .md-body h2,
+  .md-body h3,
+  .md-body h4 {
+    @apply font-display font-semibold tracking-tight text-parchment;
+    scroll-margin-top: 96px;
+  }
+
+  .md-body h1 {
+    @apply mt-6 text-2xl;
+  }
+
+  .md-body h2 {
+    @apply mt-6 text-xl;
+  }
+
+  .md-body h3 {
+    @apply mt-5 text-lg;
+  }
+
+  .md-body h4 {
+    @apply mt-4 text-base;
+  }
+
+  .md-body p {
+    @apply text-muted;
+  }
+
+  .md-body strong {
+    @apply font-semibold text-parchment;
+  }
+
+  .md-body em {
+    @apply italic text-parchment/90;
+  }
+
+  .md-body a {
+    @apply font-medium text-brass underline decoration-brass/40 underline-offset-4 transition-colors hover:text-brass-soft hover:decoration-brass;
+  }
+
+  .md-body ul {
+    @apply list-disc space-y-1.5 pl-5;
+  }
+
+  .md-body ol {
+    @apply list-decimal space-y-1.5 pl-5;
+  }
+
+  .md-body li::marker {
+    color: rgb(var(--brass) / 0.8);
+  }
+
+  .md-body blockquote {
+    @apply rounded-r-xl border-l-2 py-2 pl-4 pr-3 text-muted;
+    border-color: rgb(var(--brass) / 0.55);
+    background: rgb(var(--brass) / 0.06);
+  }
+
+  .md-body code {
+    @apply rounded-md px-1.5 py-0.5 font-mono text-[0.85em] text-brass-soft;
+    background: rgb(var(--parchment) / 0.07);
+    border: 1px solid var(--line);
+  }
+
+  .md-body pre {
+    @apply overflow-x-auto rounded-xl border p-4 text-[13px] leading-6;
+    border-color: var(--line-strong);
+    background: rgb(var(--ink-950) / 0.85) !important;
+  }
+
+  .md-body pre code {
+    @apply border-0 bg-transparent p-0 text-[13px] text-parchment;
+  }
+
+  .md-body table {
+    @apply w-full border-collapse overflow-hidden rounded-lg text-sm;
+  }
+
+  .md-body th {
+    @apply border-b px-3 py-2 text-left font-mono text-[10px] uppercase tracking-[0.14em] text-faint;
+    border-color: var(--line-strong);
+  }
+
+  .md-body td {
+    @apply border-b px-3 py-2;
+    border-color: var(--line);
+  }
+
+  .md-body hr {
+    @apply my-6 border-0;
+    height: 1px;
+    background: var(--line-strong);
+  }
+
+  .md-body img {
+    @apply max-w-full rounded-xl border;
+    border-color: var(--line);
+  }
+
+  .md-body input[type='checkbox'] {
+    @apply mr-2 h-3.5 w-3.5 accent-brass;
+  }
+
+  .md-body .hljs {
+    background: transparent !important;
+    color: rgb(var(--parchment));
+  }
+
+  .md-body .hljs-keyword,
+  .md-body .hljs-selector-tag,
+  .md-body .hljs-built_in {
+    color: rgb(var(--brass-soft));
+  }
+
+  .md-body .hljs-string,
+  .md-body .hljs-attr {
+    color: rgb(var(--good));
+  }
+
+  .md-body .hljs-comment,
+  .md-body .hljs-quote {
+    color: rgb(var(--faint));
+    font-style: italic;
+  }
+
+  .md-body .hljs-number,
+  .md-body .hljs-literal {
+    color: rgb(148 196 255);
+  }
+
+  /* ── React Flow ───────────────────────────────────────────── */
+  .skill-flow .react-flow__attribution {
+    @apply rounded px-1 font-mono text-[9px] text-faint;
+    background: rgb(var(--ink-900) / 0.7);
+  }
+
+  .skill-flow .react-flow__controls {
+    @apply overflow-hidden rounded-xl border shadow-lift;
+    border-color: var(--line-strong);
+    background: rgb(var(--ink-850) / 0.95);
+  }
+
+  .skill-flow .react-flow__controls-button {
+    @apply h-9 w-9 border-b bg-transparent text-muted transition-colors hover:bg-ink-700 hover:text-parchment;
+    border-color: var(--line);
+    fill: currentColor;
+  }
+
+  .skill-flow .react-flow__controls-button:last-child {
+    border-bottom: 0;
+  }
+
+  .skill-flow .react-flow__controls-button svg {
+    fill: currentColor;
+  }
+
+  .skill-flow .react-flow__edge-path {
+    stroke-linecap: round;
+  }
+
+  .skill-flow .react-flow__node {
+    @apply cursor-pointer;
+  }
+
+  .skill-flow .react-flow__node:focus-visible {
+    outline: none;
+  }
+
+  /* Медальон шестиугольный: прямоугольный outline заменяется контуром формы. */
+  .skill-flow .react-flow__node:focus-visible > div {
+    outline: none;
+    border-radius: 999px;
+  }
+
+  .skill-flow .react-flow__node:focus-visible > div:has(.talent-node__medallion) {
+    outline: none;
+    border-radius: 0;
+  }
+
+  .skill-flow .react-flow__node:focus-visible > div:has(.talent-node__medallion) .talent-node__medallion::after {
+    opacity: 1;
+  }
+
+  .skill-flow .react-flow__node.dragging {
+    cursor: grabbing;
+  }
+
+  /* ── Markdown editor (admin) ──────────────────────────────── */
+  .w-md-editor {
+    @apply rounded-xl border shadow-none;
+    border-color: var(--line-strong) !important;
+    background: rgb(var(--ink-900)) !important;
+  }
+
+  .w-md-editor-toolbar {
+    @apply rounded-t-xl border-b;
+    border-color: var(--line) !important;
+    background: rgb(var(--ink-850)) !important;
+  }
+
+  .w-md-editor-toolbar li > button {
+    color: rgb(var(--muted)) !important;
+  }
+
+  .w-md-editor-text-pre,
+  .w-md-editor-text-input,
+  .w-md-editor-text {
+    @apply font-mono text-[13px] leading-6;
+    color: rgb(var(--parchment)) !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+
+  .w-md-editor-preview {
+    background: rgb(var(--ink-900)) !important;
+  }
+
+  .wmde-markdown {
+    background: transparent !important;
+    color: rgb(var(--muted)) !important;
+    font-family: inherit !important;
+  }
+
+  .wmde-markdown h1,
+  .wmde-markdown h2,
+  .wmde-markdown h3 {
+    color: rgb(var(--parchment)) !important;
+    border-bottom-color: var(--line) !important;
+  }
+}
+
+/* ── Админка «Узлы»: переупорядочивание ──────────────────────────
+   Цвета — только токены обеих тем (dark/light); собственные hex не нужны. */
+
+.nodes-reorder__hint {
+  margin: 0 0 10px;
+  @apply font-mono;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgb(var(--faint));
+}
+
+.nodes-reorder__table td:first-child {
+  position: relative;
+}
+
+.nodes-reorder__handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 6px;
+  color: rgb(var(--faint));
+  cursor: grab;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.nodes-reorder__handle:hover {
+  color: rgb(var(--brass-soft));
+  background: rgb(var(--brass) / 0.1);
+}
+
+.nodes-reorder__handle:focus-visible {
+  outline: 2px solid rgb(var(--brass));
+  outline-offset: 1px;
+}
+
+.nodes-reorder-row--draggable {
+  cursor: grab;
+}
+
+.nodes-reorder-row--dragging {
+  opacity: 0.45;
+}
+
+.nodes-reorder-row--moved td:first-child {
+  box-shadow: inset 2px 0 0 rgb(var(--brass) / 0.55);
+}
+
+.nodes-reorder-row--drop-before td:first-child::before,
+.nodes-reorder-row--drop-after td:first-child::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(var(--brass)), rgb(var(--brass-soft)));
+  box-shadow: 0 0 8px rgb(var(--brass) / 0.5);
+}
+
+.nodes-reorder-row--drop-before td:first-child::before {
+  top: -1px;
+}
+
+.nodes-reorder-row--drop-after td:first-child::after {
+  bottom: -1px;
+}
+
+.nodes-reorder__step {
+  display: inline-flex;
+  padding: 2px;
+}
+
+.nodes-reorder__step:disabled,
+.nodes-reorder__handle[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nodes-reorder__panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgb(var(--brass) / 0.45);
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, rgb(var(--brass) / 0.08), transparent 65%),
+    rgb(var(--ink-900) / 0.75);
+}
+
+.nodes-reorder__panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--parchment));
+}
+
+.nodes-reorder__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: rgb(var(--muted));
+  cursor: pointer;
+}
+
+.nodes-reorder__check input {
+  width: 14px;
+  height: 14px;
+  accent-color: rgb(var(--brass));
+}
+
+.nodes-reorder__warning {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgb(var(--warn));
+}
+
+.nodes-reorder__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nodes-reorder__handle {
+    transition: none;
+  }
+}
+
+/* Новые классы лежат вне слоёв Tailwind: они не должны вычищаться
+   до появления разметки в компонентах (работа идёт параллельно). */
+
+/* ── Древо талантов (skill-tree-visual-v2, разделы 1–7) ─────────
+     Все размеры и тайминги объявлены один раз в scope и не дублируются
+     в правилах элементов. Цвета — только токены обеих тем. */
+
+  .talent-tree {
+    --talent-node-size: 96px;
+    --talent-node-ring: 8px;
+    --talent-node-hit: 180px;
+    --talent-node-hit-height: 160px;
+    --talent-edge-width: 2px;
+    --talent-pulse-duration: 2400ms;
+    --talent-flow-duration: 1200ms;
+    --talent-draw-duration: 480ms;
+    --talent-hex: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+    --talent-branch-color: var(--branch-color, rgb(var(--brass)));
+    --talent-stroke: var(--line-strong);
+    --talent-stroke-inner: rgb(var(--faint) / 0.2);
+    --talent-fill: var(--node-bg);
+    --talent-glow: transparent;
+    --talent-icon: rgb(var(--faint) / 0.6);
+    --talent-glyph: rgb(var(--faint) / 0.75);
+  }
+
+  .talent-node {
+    position: relative;
+    width: var(--talent-node-hit);
+    height: var(--talent-node-hit-height);
+    border: 0;
+    background: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .talent-node__medallion {
+    position: absolute;
+    left: 42px;
+    top: 4px;
+    z-index: 1;
+    width: var(--talent-node-size);
+    height: var(--talent-node-size);
+    clip-path: var(--talent-hex);
+    background-color: var(--talent-fill);
+    background-image: radial-gradient(circle at 50% 50%, var(--talent-glow), transparent 72%);
+    box-shadow:
+      inset 0 0 0 1px var(--talent-stroke),
+      inset 0 0 0 2px var(--talent-stroke-inner),
+      0 0 24px -8px var(--talent-glow);
+    outline: none;
+    transition:
+      opacity 200ms ease-out,
+      transform 160ms ease-out;
+  }
+
+  /* Вложенные кольца и ядро повторяют форму медальона. */
+  .talent-node__medallion::before {
+    content: '';
+    position: absolute;
+    inset: var(--talent-node-ring);
+    clip-path: var(--talent-hex);
+    border: 1px solid var(--talent-stroke);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  .talent-node__medallion::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    z-index: -1;
+    clip-path: var(--talent-hex);
+    background: rgb(var(--brass));
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .talent-node__medallion:focus-visible {
+    outline: none;
+  }
+
+  .talent-node__medallion:focus-visible::after {
+    opacity: 1;
+  }
+
+  /* Необрезанный контур на корне узла: клип медальона срезает собственный ::after. */
+  .talent-node:has(.talent-node__medallion:focus-visible)::before {
+    content: '';
+    position: absolute;
+    left: 38px;
+    top: 0;
+    z-index: 0;
+    width: calc(var(--talent-node-size) + 8px);
+    height: calc(var(--talent-node-size) + 8px);
+    clip-path: var(--talent-hex);
+    background: rgb(var(--brass));
+    pointer-events: none;
+  }
+
+  .talent-node__medallion .talent-node__ring {
+    position: absolute;
+    inset: calc(var(--talent-node-ring) * 2);
+    clip-path: var(--talent-hex);
+    border: 1px solid var(--talent-stroke);
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .talent-node__medallion .talent-node__core {
+    position: absolute;
+    inset: calc(var(--talent-node-ring) * 3);
+    clip-path: var(--talent-hex);
+    background: rgb(var(--parchment) / 0.04);
+    pointer-events: none;
+  }
+
+  .talent-node__icon {
+    position: absolute;
+    left: 72px;
+    top: 34px;
+    width: 36px;
+    height: 36px;
+    color: var(--talent-icon);
+    pointer-events: none;
+  }
+
+  .talent-node__badge {
+    position: absolute;
+    left: 146px;
+    top: 6px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: rgb(var(--ink-850) / 0.9);
+    @apply font-mono text-[9px] font-semibold text-parchment;
+    pointer-events: none;
+  }
+
+  .talent-node__xp {
+    position: absolute;
+    left: 50%;
+    top: 104px;
+    height: 18px;
+    transform: translateX(-50%);
+    @apply font-mono text-[11px] text-brass;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .talent-node__label {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 124px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-align: center;
+    @apply font-display text-sm leading-[18px] text-parchment;
+    pointer-events: none;
+  }
+
+  .talent-node__glyph {
+    position: absolute;
+    left: 116px;
+    top: 80px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    color: var(--talent-glyph);
+    pointer-events: none;
+  }
+
+  .talent-node__pulse {
+    position: absolute;
+    left: 36px;
+    top: -2px;
+    z-index: -1;
+    display: none;
+    width: 108px;
+    height: 108px;
+    clip-path: var(--talent-hex);
+    background: rgb(var(--good) / 0.35);
+    pointer-events: none;
+  }
+
+  .talent-node.is-available .talent-node__pulse {
+    display: block;
+    animation: talent-pulse var(--talent-pulse-duration) ease-in-out infinite;
+    animation-delay: calc(var(--talent-stagger-index, 0) * 120ms);
+  }
+
+  /* Портал в body: не обрезается overflow canvas и не перекрывается узлами. */
+  .talent-node__tooltip {
+    position: fixed;
+    z-index: 120;
+    width: min(340px, calc(100vw - 32px));
+    max-height: 280px;
+    overflow: hidden;
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: rgb(var(--ink-850));
+    box-shadow: 0 18px 48px -20px rgb(var(--shadow-color) / 0.95);
+    @apply font-sans text-[13px] leading-5 text-parchment;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  [data-theme='light'] .talent-node__tooltip {
+    background: rgb(var(--ink-850));
+  }
+
+  .talent-node:not(.is-locked):hover .talent-node__medallion,
+  .talent-node:not(.is-locked):focus-within .talent-node__medallion {
+    transform: translateY(-2px);
+  }
+
+  .talent-node--stagger {
+    animation: talent-rise 320ms ease-out both;
+    animation-delay: calc(var(--talent-stagger-index, 0) * 40ms);
+  }
+
+  /* Четыре состояния: цвет, свечение и глиф задаются одним набором переменных. */
+  .talent-node.is-locked,
+  .talent-node__medallion.is-locked {
+    --talent-stroke: var(--line-strong);
+    --talent-stroke-inner: rgb(var(--faint) / 0.2);
+    --talent-fill: color-mix(in srgb, var(--node-bg) 45%, transparent);
+    --talent-glow: transparent;
+    --talent-icon: rgb(var(--faint) / 0.6);
+    --talent-glyph: rgb(var(--faint) / 0.75);
+  }
+
+  /* Заблокированный узел виден, но не обещает интерактивность. */
+  .talent-node.is-locked {
+    cursor: not-allowed;
+  }
+
+  .talent-node__medallion.is-locked {
+    opacity: 0.62;
+  }
+
+  .talent-node.is-available,
+  .talent-node__medallion.is-available {
+    --talent-stroke: rgb(var(--good));
+    --talent-stroke-inner: transparent;
+    --talent-fill: color-mix(in srgb, var(--node-bg) 92%, rgb(var(--good) / 8%));
+    --talent-glow: rgb(var(--good) / 0.45);
+    --talent-icon: rgb(var(--parchment));
+    --talent-glyph: rgb(var(--good));
+    opacity: 1;
+  }
+
+  .talent-node.is-in-progress,
+  .talent-node__medallion.is-in-progress {
+    --talent-stroke: rgb(var(--brass));
+    --talent-stroke-inner: transparent;
+    --talent-fill: color-mix(in srgb, var(--node-bg) 90%, rgb(var(--brass) / 10%));
+    --talent-glow: rgb(var(--brass) / 0.35);
+    --talent-icon: rgb(var(--parchment));
+    --talent-glyph: rgb(var(--brass));
+    opacity: 1;
+  }
+
+  .talent-node.is-in-progress .talent-node__ring {
+    animation: talent-draw var(--talent-draw-duration) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .talent-node.is-completed,
+  .talent-node__medallion.is-completed {
+    --talent-stroke: rgb(var(--good) / 0.8);
+    --talent-stroke-inner: transparent;
+    --talent-fill: color-mix(in srgb, var(--node-bg) 88%, rgb(var(--good) / 12%));
+    --talent-glow: rgb(var(--good) / 0.25);
+    --talent-icon: rgb(var(--parchment));
+    --talent-glyph: rgb(var(--good));
+    opacity: 1;
+  }
+
+  .talent-node.is-completed .talent-node__ring {
+    border-color: rgb(var(--good) / 0.8);
+    background: rgb(var(--good) / 0.12);
+    opacity: 1;
+  }
+
+  /* ── Рёбра: градиент ветви задаётся как --talent-branch-color ──── */
+  .talent-edge {
+    fill: none;
+    stroke: var(--talent-branch-color);
+    stroke-width: var(--talent-edge-width);
+    pointer-events: none;
+  }
+
+  .talent-edge__path {
+    stroke: var(--talent-branch-color);
+    stroke-width: var(--talent-edge-width);
+    stroke-linecap: round;
+  }
+
+  .talent-edge--flow .talent-edge__path {
+    stroke-dasharray: 8 12;
+    animation: talent-flow var(--talent-flow-duration) linear infinite;
+  }
+
+  .talent-edge--locked {
+    opacity: 0.12;
+  }
+
+  .talent-edge--locked .talent-edge__path {
+    stroke-width: 1.5px;
+    stroke-dasharray: none;
+    animation: none;
+  }
+
+  .talent-edge--done .talent-edge__path {
+    stroke: rgb(var(--good) / 0.8);
+    stroke-width: 2.5px;
+    stroke-dasharray: none;
+    animation: none;
+  }
+
+  .talent-edge--reveal .talent-edge__path,
+  .talent-edge__path[data-reveal='true'] {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: talent-draw var(--talent-draw-duration) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  /* ── Модалка узла по центру ───────────────────────────────────── */
+  .node-modal {
+    /* Портал рендерится в body, вне .talent-tree: цвет ветви передаётся
+       через --branch-color от NodePanel и наследуется здесь. */
+    --talent-branch-color: var(--branch-color, rgb(var(--brass)));
+    --modal-width: 880px;
+    --modal-radius: 28px;
+    --modal-in: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    --modal-out: 240ms cubic-bezier(0.4, 0, 1, 1);
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+
+  .node-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 55;
+    pointer-events: auto;
+    background: rgb(var(--ink-950) / 0.72);
+    backdrop-filter: blur(14px) saturate(120%);
+    animation: talent-backdrop-in 220ms cubic-bezier(0, 0, 0.2, 1) both;
+  }
+
+  [data-theme='light'] .node-modal__backdrop {
+    background: rgb(var(--parchment) / 0.42);
+  }
+
+  .node-modal__sheet {
+    position: relative;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: min(var(--modal-width), calc(100vw - 96px));
+    max-height: min(84dvh, 900px);
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--modal-radius);
+    background: var(--panel-bg);
+    @apply shadow-lift;
+    pointer-events: auto;
+    animation: talent-sheet-in var(--modal-in) both;
+  }
+
+  .node-modal[data-state='closed'] .node-modal__backdrop {
+    animation: talent-backdrop-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .node-modal[data-state='closed'] .node-modal__sheet {
+    animation: talent-sheet-out var(--modal-out) both;
+  }
+
+  .node-modal__header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 24px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* Строка-градиент ветви: 1px по верхней кромке листа. */
+  .node-modal__header::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--talent-branch-color), transparent);
+  }
+
+  .node-modal__title {
+    @apply min-w-0 flex-1 font-display text-[30px] font-semibold leading-tight text-parchment;
+    margin: 0;
+  }
+
+  .node-modal__summary {
+    @apply mt-2 max-w-2xl text-sm leading-6 text-muted;
+    margin: 0.5rem 0 0;
+  }
+
+  .node-modal__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 28px 32px;
+  }
+
+  .node-modal__section {
+    animation: talent-rise 240ms ease-out both;
+    animation-delay: calc(var(--talent-stagger-index, 0) * 40ms);
+  }
+
+  .node-modal__close {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full border text-muted transition-colors;
+    width: 40px;
+    height: 40px;
+    border-color: var(--line-strong);
+  }
+
+  .node-modal__close:hover {
+    color: rgb(var(--parchment));
+    background: rgb(var(--parchment) / 0.06);
+  }
+
+  .node-modal__close:focus-visible {
+    outline: 2px solid rgb(var(--brass));
+    outline-offset: 2px;
+  }
+
+  .node-modal__progress {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--line);
+    background: rgb(var(--ink-900) / 0.92);
+    backdrop-filter: blur(12px);
+    @apply font-mono text-[11px] text-muted;
+  }
+
+  /* Полоса 4px: ширина и цвет задаются состоянием узла. */
+  .node-modal__progress::before {
+    content: '';
+    position: absolute;
+    top: -2px;
+    left: 0;
+    width: var(--talent-progress, 0%);
+    height: 4px;
+    background: rgb(var(--good));
+    transition: width 320ms ease-out;
+  }
+
+  .node-modal__progress.is-brass::before {
+    background: rgb(var(--brass));
+  }
+
+  .node-modal__error-code {
+    @apply font-mono text-[11px] text-faint;
+  }
+
+  .node-modal__next {
+    @apply btn btn-primary;
+    margin-left: auto;
+  }
+
+  /* 390px — fullscreen-sheet; 820px — планшет; 1400px — десктоп. */
+  @media (max-width: 639px) {
+    .node-modal__sheet {
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      max-height: none;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .node-modal__header {
+      padding: calc(16px + env(safe-area-inset-top)) 16px 16px;
+    }
+
+    .node-modal__title {
+      @apply text-[22px];
+    }
+
+    .node-modal__body {
+      padding: 16px;
+    }
+
+    .node-modal__close {
+      width: 44px;
+      height: 44px;
+    }
+
+    .node-modal__progress {
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    }
+  }
+
+  @media (min-width: 640px) and (max-width: 1023px) {
+    .node-modal__sheet {
+      width: min(720px, calc(100vw - 48px));
+      max-height: min(86dvh, 820px);
+      border-radius: 24px;
+    }
+
+    .node-modal__header {
+      padding: 20px;
+    }
+
+    .node-modal__title {
+      @apply text-[26px];
+    }
+
+    .node-modal__body {
+      padding: 24px;
+    }
+
+    .node-modal__progress {
+      padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .node-modal__sheet {
+      width: min(var(--modal-width), calc(100vw - 96px));
+      max-height: min(84dvh, 900px);
+      border-radius: var(--modal-radius);
+    }
+
+    .node-modal__header {
+      padding: 24px;
+    }
+
+    .node-modal__title {
+      @apply text-[30px];
+    }
+
+    .node-modal__body {
+      padding: 28px 32px;
+    }
+  }
+
+@keyframes talent-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+
+  to {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+@keyframes talent-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+@keyframes talent-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0.4;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes talent-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes talent-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes talent-backdrop-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes talent-sheet-in {
+  from {
+    transform: translateY(24px) scale(0.96);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes talent-sheet-out {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+
+  to {
+    transform: translateY(12px) scale(0.985);
+    opacity: 0;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .text-pretty {
+    text-wrap: pretty;
+  }
+
+  .grain {
+    position: relative;
+  }
+
+  .grain::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    border-radius: inherit;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.16'/%3E%3C/svg%3E");
+  }
+
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 72%, transparent 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Древо талантов: состояния и контраст остаются, движение — нет. */
+@media (prefers-reduced-motion: reduce) {
+  .talent-node__pulse {
+    animation: none !important;
+    transform: none !important;
+    opacity: 0 !important;
+  }
+
+  .talent-edge--flow .talent-edge__path {
+    animation: none !important;
+    stroke-dasharray: none !important;
+  }
+
+  .talent-edge--reveal .talent-edge__path,
+  .talent-edge__path[data-reveal='true'],
+  .talent-node.is-in-progress .talent-node__ring {
+    animation: none !important;
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+
+  .talent-node--stagger,
+  .node-modal__section {
+    animation: none !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .talent-node:not(.is-locked):hover .talent-node__medallion,
+  .talent-node:not(.is-locked):focus-within .talent-node__medallion {
+    transform: none !important;
+  }
+
+  .node-modal__sheet,
+  .node-modal[data-state='closed'] .node-modal__sheet,
+  .node-modal__backdrop,
+  .node-modal[data-state='closed'] .node-modal__backdrop {
+    transform: none !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .node-modal__progress::before {
+    transition: none !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MERIDIAN · атласная вёрстка
+   Вертикальный рельс, журнальные линейки, индекс ветвей.
+   ═══════════════════════════════════════════════════════════════ */
+
+.app-rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 45;
+  display: none;
+  width: 104px;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 0 18px;
+  border-right: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, rgb(var(--ink-950) / 0.98), rgb(var(--ink-900) / 0.94));
+  backdrop-filter: blur(18px);
+}
+
+@media (min-width: 1024px) {
+  .app-rail {
+    display: flex;
+  }
+}
+
+.rail-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  color: rgb(var(--parchment));
+}
+
+.rail-brand__word {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgb(var(--faint));
+}
+
+.rail-nav {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 28px;
+  padding: 0 9px;
+}
+
+.rail-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 14px 4px 12px;
+  color: rgb(var(--muted));
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.rail-link:hover {
+  color: rgb(var(--parchment));
+  background: rgb(var(--parchment) / 0.035);
+}
+
+.rail-link.is-active {
+  color: rgb(var(--brass));
+  background: rgb(var(--brass) / 0.06);
+}
+
+.rail-link.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  background: rgb(var(--brass));
+}
+
+.rail-link__num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: rgb(var(--faint));
+}
+
+.rail-link.is-active .rail-link__num {
+  color: rgb(var(--brass));
+}
+
+.rail-link__label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.rail-use {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: rgb(var(--muted));
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.rail-use:hover {
+  color: rgb(var(--brass));
+  border-color: rgb(var(--brass) / 0.45);
+}
+
+.status-strip {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--line);
+  background: rgb(var(--ink-950) / 0.86);
+  backdrop-filter: blur(18px);
+}
+
+.status-strip__label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--faint));
+}
+
+.mobile-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid var(--line);
+  background: rgb(var(--ink-950) / 0.9);
+  backdrop-filter: blur(18px);
+}
+
+.mobile-tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  background: rgb(var(--ink-950) / 0.97);
+  padding-bottom: env(safe-area-inset-bottom);
+  backdrop-filter: blur(18px);
+}
+
+@media (min-width: 1024px) {
+  .mobile-tabbar {
+    display: none;
+  }
+}
+
+.mobile-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 9px;
+  color: rgb(var(--muted));
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mobile-tab.is-active {
+  color: rgb(var(--brass));
+}
+
+.mobile-tab__num {
+  font-size: 8px;
+  color: rgb(var(--faint));
+}
+
+/* ── Журнальная типографика ─────────────────────────────────── */
+
+.atlas-title {
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  font-size: clamp(2.75rem, 6.4vw, 6rem);
+  font-weight: 500;
+  line-height: 0.96;
+  letter-spacing: -0.015em;
+  color: rgb(var(--parchment));
+}
+
+.atlas-lead {
+  max-width: 34rem;
+  font-size: 15px;
+  line-height: 1.8;
+  color: rgb(var(--muted));
+}
+
+@media (min-width: 640px) {
+  .atlas-lead {
+    font-size: 16px;
+  }
+}
+
+.atlas-stat {
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  font-weight: 500;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Индекс ветвей (содержание) ─────────────────────────────── */
+
+.index-row {
+  position: relative;
+  display: grid;
+  width: 100%;
+  grid-template-columns: 2.5rem 3px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 15px 6px 15px 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+
+.index-row:hover {
+  background: rgb(var(--parchment) / 0.035);
+}
+
+.index-row.is-locked {
+  opacity: 0.45;
+  filter: saturate(0.2);
+}
+
+.index-row__num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: rgb(var(--faint));
+}
+
+.index-row__bar {
+  align-self: stretch;
+  width: 3px;
+  background: rgb(var(--brass));
+}
+
+.index-row__title {
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: rgb(var(--parchment));
+}
+
+.index-row__percent {
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  font-size: 1.55rem;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.index-row__track {
+  display: block;
+  height: 1px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.index-row__track > span {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  transition: transform 500ms ease;
+}
+
+/* ── Карта ветви в рамке-пластине ───────────────────────────── */
+
+.map-plate {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  background-color: rgb(var(--ink-900) / 0.4);
+  background-image:
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55)),
+    linear-gradient(rgb(var(--brass) / 0.55), rgb(var(--brass) / 0.55));
+  background-size:
+    22px 1px,
+    1px 22px,
+    22px 1px,
+    1px 22px,
+    22px 1px,
+    1px 22px,
+    22px 1px,
+    1px 22px;
+  background-position:
+    0 0,
+    0 0,
+    100% 0,
+    100% 0,
+    0 100%,
+    0 100%,
+    100% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  padding: 10px;
+}
+
+.map-plate .talent-tree {
+  border: 0;
+  border-radius: 0;
+  background-color: rgb(var(--ink-900) / 0.55);
+}
+
+/* ── Поиск: ввод как линейка ────────────────────────────────── */
+
+.editorial-input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 44px 14px;
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
+  font-weight: 500;
+  line-height: 1.1;
+  color: rgb(var(--parchment));
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.editorial-input:focus {
+  outline: none;
+  border-color: rgb(var(--brass));
+  box-shadow: 0 1px 0 0 rgb(var(--brass));
+}
+
+.editorial-input::placeholder {
+  color: rgb(var(--faint) / 0.7);
+}
+
+.editorial-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* ── Модалка узла: боковой лист на десктопе ─────────────────── */
+
+@media (min-width: 1024px) {
+  .node-modal {
+    place-items: stretch end;
+  }
+
+  .node-modal__sheet {
+    width: min(660px, 54vw);
+    height: 100dvh;
+    max-height: none;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 1px solid var(--line-strong);
+    border-radius: 0;
+    box-shadow: -40px 0 90px -48px rgb(var(--shadow-color) / 0.9);
+  }
+
+  .node-modal__header {
+    align-items: flex-start;
+    padding: 34px 36px 22px;
+  }
+
+  .node-modal__title {
+    font-size: clamp(2rem, 2.5vw, 2.9rem);
+    line-height: 1.02;
+  }
+
+  .node-modal__body {
+    padding: 26px 36px 48px;
+  }
+
+  .node-modal__progress {
+    padding: 14px 36px calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .node-modal__close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Meridian DS · bridge
+   Дизайн-система живёт в meridian.css; здесь — токены приложения,
+   фон и точечные мосты к старым классам.
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  --ds-bg: rgb(var(--ink-950));
+  --ds-surface: rgb(var(--ink-900));
+  --ds-surface-2: rgb(var(--ink-850));
+  --ds-fg: rgb(var(--parchment));
+  --ds-muted: rgb(var(--muted));
+  --ds-faint: rgb(var(--faint));
+  --ds-border: var(--line);
+  --ds-border-strong: var(--line-strong);
+  --ds-accent: rgb(var(--brass));
+  --ds-accent-soft: rgb(var(--brass) / 0.14);
+  --ds-accent-ink: rgb(var(--ink-950));
+  --ds-good: rgb(var(--good));
+  --ds-warn: rgb(var(--warn));
+  --ds-bad: rgb(var(--bad));
+  --ds-shadow: rgb(var(--shadow-color) / 0.55);
+  --ds-depth: rgb(var(--shadow-color) / 0.42);
+  --ds-glint: rgb(var(--parchment) / 0.22);
+}
+
+[data-theme='light'] {
+  --ds-glint: rgba(255, 255, 255, 0.72);
+  --ds-shadow: rgba(29, 34, 44, 0.18);
+  --ds-depth: rgba(29, 34, 44, 0.13);
+}
+
+body {
+  background:
+    radial-gradient(1100px 640px at 84% -10%, color-mix(in oklch, var(--ds-accent) 6%, transparent), transparent 62%),
+    radial-gradient(900px 560px at 2% 4%, color-mix(in oklch, #4f8cff 7%, transparent), transparent 60%),
+    rgb(var(--ink-950));
+  background-attachment: fixed;
+}
+
+body::before,
+body::after {
+  content: none;
+}
+
+.meridian {
+  --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  --font-body: 'Golos Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --fs-h1: clamp(40px, 4.9vw, 64px);
+  --fs-h2: clamp(30px, 3.4vw, 44px);
+  --fs-h3: 23px;
+  --fs-lead: 18px;
+  --fs-body: 16px;
+  --fs-meta: 12px;
+  --gap-xs: 8px;
+  --gap-sm: 12px;
+  --gap-md: 20px;
+  --gap-lg: 32px;
+  --gap-xl: 56px;
+  --gap-2xl: 88px;
+  --container: min(1800px, 94vw);
+  --gutter: 32px;
+  --radius: 10px;
+  --radius-lg: 18px;
+  color: var(--ds-fg);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (max-width: 920px) {
+  .meridian {
+    --gutter: 22px;
+  }
+}
+
+/* Старый NodeModal был полноэкранным контейнером; DS-модалка — сама карточка. */
+.meridian .node-modal {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  display: flex;
+  place-items: initial;
+  padding: 0;
+  pointer-events: auto;
+  animation: none;
+}
+
+.meridian .topnav-mobile {
+  display: none;
+}
+
+@media (max-width: 920px) {
+  .meridian .topnav-mobile {
+    display: flex;
+    gap: 18px;
+    padding-block: 10px;
+    border-top: 1px solid var(--ds-border);
+    overflow-x: auto;
+  }
+
+  .meridian .topnav-mobile .nav-link {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+.meridian .nav-link.is-active {
+  color: var(--ds-fg);
+}
+
+.meridian .demo-chip.is-active {
+  color: var(--ds-accent);
+  border-style: solid;
+  border-color: var(--ds-accent);
+}
+
+.meridian .page-head {
+  padding-block: clamp(48px, 6vw, 80px) clamp(24px, 3vw, 36px);
+}
+
+.meridian .page-head h1 {
+  margin-top: 14px;
+}
+
+.meridian .page-head .lead {
+  margin-top: 18px;
+}
+
+/* Markdown внутри DS-модалки не должен наследовать hero-размеры. */
+.meridian .md-body h1 {
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.meridian .md-body h2 {
+  font-size: 21px;
+  line-height: 1.2;
+  margin-top: 8px;
+}
+
+.meridian .md-body h3 {
+  font-size: 17px;
+  line-height: 1.25;
+  margin-top: 6px;
+}
+
+.meridian .md-body p,
+.meridian .md-body li {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ds-muted);
+}
+
+.meridian .md-body ul,
+.meridian .md-body ol {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meridian .md-body a {
+  color: var(--ds-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.meridian .md-body code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--ds-surface-2);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.meridian .md-body pre {
+  background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+
+.meridian .md-body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+}
+
+.meridian .md-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.meridian .md-body th,
+.meridian .md-body td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.meridian .md-body th {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ds-faint);
+  font-weight: 500;
+}
+
+.meridian .bn-desc {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ds-muted);
+}
+
+.meridian .branch-node .bn-title,
+.meridian .branch-node .bn-meta {
+  display: block;
+}
+
+.meridian label.quiz-opt {
+  display: block;
+  cursor: pointer;
+}
+
+.meridian label.quiz-opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.meridian label.quiz-opt:focus-within {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.meridian .map-node.is-locked .node-badge,
+.meridian .map-node.is-soon .node-badge {
+  color: var(--ds-faint);
+}
+
+.meridian .quiz-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.meridian .quiz-block:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.meridian .quiz-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ds-accent);
+}
+
+.meridian .search-hit {
+  transition: opacity 0.15s ease;
+}
+
+.meridian .search-hit:hover .h3 {
+  color: var(--ds-accent);
+}
+
+.meridian .search-hit:hover svg {
+  color: var(--ds-accent);
+}
+

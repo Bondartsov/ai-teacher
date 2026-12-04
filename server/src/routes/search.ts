@@ -1,0 +1,100 @@
+/**
+ * Поиск по узлам: заголовок, краткое описание и текст контента.
+ *
+ * Ищутся только published/soon (черновики не утекают). Результат — сниппет
+ * без markdown-разметки, чтобы его можно было показать в списке.
+ */
+
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../app';
+import { logDebug } from '../logger';
+
+const QuerySchema = z.object({
+  q: z.string().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});
+
+interface SearchResult {
+  id: string;
+  title: string;
+  branchId: string;
+  status: string;
+  snippet: string;
+}
+
+function stripMarkdown(markdown: string): string {
+  return markdown
+    .replace(/~~~[\s\S]*?~~~/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_~|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function makeSnippet(text: string, query: string): string {
+  const lower = text.toLowerCase();
+  const index = lower.indexOf(query.toLowerCase());
+  if (index < 0) {
+    return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+  }
+  const start = Math.max(0, index - 60);
+  const end = Math.min(text.length, index + query.length + 90);
+  const prefix = start > 0 ? '…' : '';
+  const suffix = end < text.length ? '…' : '';
+  return `${prefix}${text.slice(start, end).trim()}${suffix}`;
+}
+
+export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.get(
+    '/api/search',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request) => {
+      const { q, limit } = QuerySchema.parse(request.query ?? {});
+      const query = (q ?? '').trim();
+      if (query.length < 2) {
+        return { query, results: [] as SearchResult[] };
+      }
+
+      const needle = query.toLowerCase();
+      const rows = ctx.store.listNodes({ statuses: ['published', 'soon'] });
+      const scored: Array<{ score: number; result: SearchResult }> = [];
+
+      for (const row of rows) {
+        const titleMatch = row.title.toLowerCase().includes(needle);
+        const summaryMatch = (row.summary ?? '').toLowerCase().includes(needle);
+        const plain = stripMarkdown(row.contentMd);
+        const contentMatch = plain.toLowerCase().includes(needle);
+        if (!titleMatch && !summaryMatch && !contentMatch) {
+          continue;
+        }
+        const score = titleMatch ? 0 : summaryMatch ? 1 : 2;
+        const source = contentMatch ? plain : (row.summary ?? row.title);
+        scored.push({
+          score,
+          result: {
+            id: row.id,
+            title: row.title,
+            branchId: row.branchId,
+            status: row.status,
+            snippet: makeSnippet(source, query),
+          },
+        });
+      }
+
+      scored.sort((left, right) => {
+        if (left.score !== right.score) {
+          return left.score - right.score;
+        }
+        return left.result.title.localeCompare(right.result.title, 'ru');
+      });
+
+      const results = scored.slice(0, limit ?? 20).map((item) => item.result);
+      logDebug('search', 'search served', { requestId: request.id, queryLength: query.length, results: results.length });
+      return { query, results };
+    },
+  );
+}

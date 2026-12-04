@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Clock3, Lightbulb, ShieldCheck, X } from 'lucide-react';
+import { ru } from '@/locales/ru';
+import {
+  QUIZ_COOLDOWN_SECONDS,
+  clearCooldown,
+  getCooldownUntil,
+  secondsLeft,
+  startCooldown,
+} from '@/lib/quizCooldown';
+import type { Quiz as QuizModel } from '@/lib/types';
+
+interface QuizProps {
+  nodeId: string;
+  quiz: QuizModel[];
+  bestScore?: number;
+  onPassed: (score: number) => void;
+}
+
+type Answer = number | number[];
+
+function sameSet(selected: number[], expected: number[]): boolean {
+  if (selected.length !== expected.length) return false;
+  const a = [...selected].sort((x, y) => x - y);
+  const b = [...expected].sort((x, y) => x - y);
+  return a.every((value, index) => value === b[index]);
+}
+
+function isAnswered(question: QuizModel, answer: Answer | undefined): boolean {
+  if (answer === undefined) return false;
+  if (question.type === 'single') return typeof answer === 'number';
+  return Array.isArray(answer) && answer.length > 0;
+}
+
+function isCorrect(question: QuizModel, answer: Answer | undefined): boolean {
+  if (answer === undefined) return false;
+  if (question.type === 'single') return answer === question.answer;
+  const selected = Array.isArray(answer) ? answer : [];
+  if (question.type === 'multi') {
+    const expected = Array.isArray(question.answer) ? question.answer : [];
+    return sameSet(selected, expected);
+  }
+  const items = question.items ?? [];
+  const expected = Array.isArray(question.answer) ? question.answer : items.map((_, index) => index);
+  return sameSet(selected, expected);
+}
+
+export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
+  const questions = useMemo(() => quiz, [quiz]);
+  const [answers, setAnswers] = useState<Record<number, Answer>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [result, setResult] = useState<'idle' | 'passed' | 'failed'>('idle');
+  const [score, setScore] = useState(0);
+  const [hints, setHints] = useState<Set<number>>(new Set());
+  const [cooldownUntil, setCooldownUntil] = useState(() => getCooldownUntil(nodeId));
+  const [, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    setCooldownUntil(getCooldownUntil(nodeId));
+    setAnswers({});
+    setSubmitted(false);
+    setResult('idle');
+    setHints(new Set());
+  }, [nodeId]);
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
+
+  const cooldown = secondsLeft(cooldownUntil);
+  const isCooldown = cooldown > 0;
+  const answeredCount = questions.filter((question, index) => isAnswered(question, answers[index])).length;
+
+  const toggleMulti = useCallback((index: number, optionIndex: number) => {
+    setAnswers((current) => {
+      const value = current[index];
+      const list = Array.isArray(value) ? value : [];
+      const next = list.includes(optionIndex)
+        ? list.filter((item) => item !== optionIndex)
+        : [...list, optionIndex];
+      return { ...current, [index]: next };
+    });
+    setSubmitted(false);
+    setResult('idle');
+  }, []);
+
+  const setSingle = useCallback((index: number, optionIndex: number) => {
+    setAnswers((current) => ({ ...current, [index]: optionIndex }));
+    setSubmitted(false);
+    setResult('idle');
+  }, []);
+
+  const submit = useCallback(() => {
+    if (isCooldown || answeredCount === 0) return;
+    const correct = questions.filter((question, index) => isCorrect(question, answers[index])).length;
+    const percent = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
+    setSubmitted(true);
+    setScore(percent);
+    if (percent >= 80) {
+      setResult('passed');
+      clearCooldown(nodeId);
+      setCooldownUntil(0);
+      onPassed(percent);
+    } else {
+      setResult('failed');
+      const until = startCooldown(nodeId, QUIZ_COOLDOWN_SECONDS);
+      setCooldownUntil(until);
+      setNow(Date.now());
+    }
+  }, [answeredCount, answers, isCooldown, nodeId, onPassed, questions]);
+
+  const toggleHint = (index: number) => {
+    setHints((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  if (questions.length === 0) {
+    return <p className="practice-cap">{ru.admin.nodes.quizEmpty}</p>;
+  }
+
+  return (
+    <div className="quiz">
+      <div className="row-between">
+        <p className="practice-cap">{ru.quiz.lead}</p>
+        {bestScore > 0 ? (
+          <span className="state-pill" style={{ color: 'var(--ds-good)', borderColor: 'color-mix(in oklch, var(--ds-good) 40%, var(--ds-border))' }}>
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+            {ru.quiz.bestScore(bestScore)}
+          </span>
+        ) : null}
+      </div>
+
+      {isCooldown ? (
+        <div
+          className="panel"
+          style={{ padding: '10px 12px', borderColor: 'color-mix(in oklch, var(--ds-warn) 38%, var(--ds-border))' }}
+          role="timer"
+          aria-live="polite"
+          aria-label={ru.a11y.quizTimer}
+        >
+          <p className="practice-cap" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ds-warn)' }}>
+            <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+            {ru.quiz.cooldown(cooldown)}
+          </p>
+          <p className="meta mt-1">{ru.quiz.cooldownNote}</p>
+        </div>
+      ) : null}
+
+      <ol className="stack" style={{ gap: 0 }}>
+        {questions.map((question, index) => {
+          const answer = answers[index];
+          const answered = isAnswered(question, answer);
+          const correct = submitted && answered ? isCorrect(question, answer) : null;
+          const options = question.options ?? [];
+          const items = question.items ?? [];
+          const isMulti = question.type === 'multi' || question.type === 'checklist';
+          const selectedList = Array.isArray(answer) ? answer : [];
+          const hintId = `quiz-hint-${nodeId}-${index}`;
+
+          return (
+            <li key={`${nodeId}-${index}`}>
+              <fieldset className="quiz-block" style={{ border: 0, margin: 0, paddingInline: 0, minWidth: 0 }}>
+                <legend style={{ width: '100%', padding: 0 }}>
+                  <span className="practice-cap">
+                    {ru.quiz.question(index + 1, questions.length)}
+                    <span style={{ margin: '0 6px', opacity: 0.5 }}>·</span>
+                    {question.type === 'single'
+                      ? ru.quiz.singleHint
+                      : question.type === 'multi'
+                        ? ru.quiz.multiHint
+                        : ru.quiz.checklistHint}
+                  </span>
+                  <span className="quiz-q" style={{ display: 'block', marginTop: 6 }}>
+                    {question.q}
+                  </span>
+                </legend>
+
+                <div className="quiz-options" role={isMulti ? 'group' : 'radiogroup'}>
+                  {(question.type === 'checklist' ? items : options).map((option, optionIndex) => {
+                    const checked = isMulti ? selectedList.includes(optionIndex) : answer === optionIndex;
+                    const correctIndices =
+                      question.type === 'single'
+                        ? [typeof question.answer === 'number' ? question.answer : -1]
+                        : Array.isArray(question.answer)
+                          ? question.answer
+                          : items.map((_, itemIndex) => itemIndex);
+                    const optionCorrect = correctIndices.includes(optionIndex);
+                    const inputId = `quiz-${nodeId}-${index}-${optionIndex}`;
+                    const stateClass = submitted && answered
+                      ? optionCorrect
+                        ? ' is-correct'
+                        : checked
+                          ? ' is-wrong'
+                          : ''
+                      : '';
+                    return (
+                      <label
+                        key={inputId}
+                        htmlFor={inputId}
+                        className={`quiz-opt${checked ? ' is-selected' : ''}${stateClass}`}
+                      >
+                        <input
+                          id={inputId}
+                          type={isMulti ? 'checkbox' : 'radio'}
+                          name={`quiz-${nodeId}-${index}`}
+                          checked={checked}
+                          disabled={isCooldown || (submitted && result === 'passed')}
+                          onChange={() => {
+                            if (isMulti) toggleMulti(index, optionIndex);
+                            else setSingle(index, optionIndex);
+                          }}
+                        />
+                        <span>{option}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {question.hint ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleHint(index)}
+                      className="btn btn-ghost"
+                      style={{ minHeight: 28, paddingInline: 0, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase' }}
+                      aria-expanded={hints.has(index)}
+                      aria-controls={hintId}
+                    >
+                      <Lightbulb className="h-3 w-3" aria-hidden="true" />
+                      {hints.has(index) ? ru.quiz.hideHint : ru.quiz.showHint}
+                    </button>
+                    {hints.has(index) ? (
+                      <p id={hintId} className="quiz-hint">
+                        {question.hint}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {correct !== null ? (
+                  <p className={`quiz-feedback ${correct ? 'is-good' : 'is-bad'}`} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {correct ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <X className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {correct ? ru.quiz.answerCorrect : ru.quiz.answerWrong}
+                  </p>
+                ) : null}
+              </fieldset>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="quiz-actions">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={isCooldown || answeredCount === 0 || result === 'passed'}
+          className="btn btn-secondary"
+        >
+          {ru.quiz.submit}
+        </button>
+        {submitted ? <span className="practice-cap num">{ru.quiz.score(score)}</span> : null}
+      </div>
+
+      {result === 'passed' ? (
+        <div className="panel" style={{ padding: '10px 12px', borderColor: 'color-mix(in oklch, var(--ds-good) 38%, var(--ds-border))' }} role="status">
+          <p className="quiz-feedback is-good" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Check className="h-4 w-4" aria-hidden="true" />
+            {ru.quiz.passed}
+          </p>
+          <p className="meta mt-1">{ru.quiz.passNote}</p>
+        </div>
+      ) : null}
+      {result === 'failed' ? (
+        <div className="panel" style={{ padding: '10px 12px', borderColor: 'color-mix(in oklch, var(--ds-bad) 38%, var(--ds-border))' }} role="alert">
+          <p className="quiz-feedback is-bad" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <X className="h-4 w-4" aria-hidden="true" />
+            {ru.quiz.failed}
+          </p>
+          <p className="meta mt-1">{ru.quiz.failNote}</p>
+        </div>
+      ) : null}
+      {result === 'idle' && answeredCount === 0 ? (
+        <p className="practice-cap">{ru.quiz.needAnswers}</p>
+      ) : null}
+    </div>
+  );
+}

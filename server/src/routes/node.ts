@@ -1,0 +1,49 @@
+/**
+ * Страница узла: полное содержимое и квиз.
+ *
+ * Опубликованный узел доступен всем. draft/soon отдаются только с валидным
+ * админ-токеном, иначе 404 (не раскрываем существование черновика).
+ */
+
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../app';
+import { isAdminRequest } from '../auth';
+import { toNodeDetail, type NodeRow, type Store } from '../db';
+import { logInfo } from '../logger';
+import { resolveNodeId } from '../reorder';
+
+const ParamsSchema = z.object({
+  id: z.string().min(1).max(64),
+});
+
+/** Fallback на алиас: старый URL продолжает открывать узел с новым ID. */
+function findByAlias(store: Store, id: string): NodeRow | undefined {
+  const actual = resolveNodeId(store, id);
+  return actual === id ? undefined : store.getNode(actual);
+}
+
+export function registerNodeRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.get('/api/node/:id', async (request, reply) => {
+    const { id } = ParamsSchema.parse(request.params);
+    let row = ctx.store.getNode(id);
+    if (!row) {
+      row = findByAlias(ctx.store, id);
+      if (row) {
+        logInfo('node', 'alias resolved', { requestId: request.id });
+      }
+    }
+    if (!row) {
+      return reply.code(404).send({ error: { code: 'not_found', message: 'Узел не найден' } });
+    }
+
+    const admin = isAdminRequest(ctx.config, request);
+    if (row.status !== 'published' && !admin) {
+      logInfo('node', 'hidden node requested', { requestId: request.id, nodeId: id, status: row.status });
+      return reply.code(404).send({ error: { code: 'not_found', message: 'Узел не найден' } });
+    }
+
+    const branch = ctx.store.getBranch(row.branchId);
+    return toNodeDetail(row, branch?.status ?? 'published');
+  });
+}

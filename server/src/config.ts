@@ -1,0 +1,112 @@
+/**
+ * Конфигурация сервера: чтение .env и валидация переменных через zod.
+ *
+ * Секретов в коде нет: ADMIN_TOKEN приходит только из окружения. Значение
+ * токена никогда не логируется — только факт его наличия.
+ */
+
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+/** Корень репозитория (server/src -> server -> корень). */
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Уровни логирования pino. */
+export type LogLevelName = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+
+/** Итоговая конфигурация приложения. */
+export interface Config {
+  repoRoot: string;
+  nodeEnv: 'development' | 'test' | 'production';
+  port: number;
+  host: string;
+  adminToken: string;
+  dbFile: string;
+  webDist: string;
+  logLevel: LogLevelName;
+  /** Некритичные замечания, которые нужно залогировать после старта логгера. */
+  warnings: string[];
+}
+
+const emptyToUndefined = (value: unknown): unknown => {
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  return value;
+};
+
+const EnvSchema = z.object({
+  ADMIN_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65_535).default(3000)),
+  DB_PATH: z.preprocess(emptyToUndefined, z.string().min(1).default('./data/app.db')),
+  LOG_LEVEL: z.preprocess(
+    emptyToUndefined,
+    z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  ),
+  NODE_ENV: z.preprocess(
+    emptyToUndefined,
+    z.enum(['development', 'test', 'production']).default('development'),
+  ),
+  HOST: z.preprocess(emptyToUndefined, z.string().min(1).default('0.0.0.0')),
+});
+
+/**
+ * Подхватывает `.env` из корня и из `server/`, не перетирая уже заданные
+ * переменные окружения. Ошибки чтения не фатальны — попадают в warnings.
+ */
+function loadEnvFiles(warnings: string[]): void {
+  const loader = (process as NodeJS.Process & { loadEnvFile?: (path?: string) => void }).loadEnvFile;
+  if (typeof loader !== 'function') {
+    warnings.push('process.loadEnvFile недоступен: .env не загружен, используются переменные окружения');
+    return;
+  }
+  for (const file of [resolve(REPO_ROOT, '.env'), resolve(REPO_ROOT, 'server', '.env')]) {
+    if (!existsSync(file)) {
+      continue;
+    }
+    try {
+      loader.call(process, file);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      warnings.push(`не удалось прочитать ${file}: ${reason}`);
+    }
+  }
+}
+
+/** Читает и валидирует конфигурацию. Бросает Error с понятным списком проблем. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const warnings: string[] = [];
+  loadEnvFiles(warnings);
+
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Некорректная конфигурация окружения: ${details}`);
+  }
+
+  const rawDbPath = parsed.data.DB_PATH;
+  const dbFile = rawDbPath === ':memory:' || isAbsolute(rawDbPath)
+    ? rawDbPath
+    : resolve(REPO_ROOT, rawDbPath);
+
+  const adminToken = parsed.data.ADMIN_TOKEN ?? '';
+  if (adminToken === '') {
+    warnings.push('ADMIN_TOKEN не задан — админ-эндпоинты отвечают 401');
+  }
+
+  return {
+    repoRoot: REPO_ROOT,
+    nodeEnv: parsed.data.NODE_ENV,
+    port: parsed.data.PORT,
+    host: parsed.data.HOST,
+    adminToken,
+    dbFile,
+    webDist: join(REPO_ROOT, 'web', 'dist'),
+    logLevel: parsed.data.LOG_LEVEL,
+    warnings,
+  };
+}
