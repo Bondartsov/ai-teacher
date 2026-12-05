@@ -274,6 +274,16 @@ function buildBundle(store: Store): {
 }
 
 /** Проверяет ссылки и циклы перед записью узла. */
+function assertPublishable(input: NodeInput): void {
+  if (input.status !== 'published') return;
+  if (input.contentMd.trim() === '') {
+    throw new HttpError(400, 'publish_incomplete', 'Нельзя опубликовать узел без теории');
+  }
+  if (input.quiz.length === 0) {
+    throw new HttpError(400, 'publish_incomplete', 'Нельзя опубликовать узел без квиза');
+  }
+}
+
 function assertNodeReferences(store: Store, input: NodeInput): void {
   if (!store.getBranch(input.branchId)) {
     throw new HttpError(400, 'broken_branch', `Ветка «${input.branchId}» не существует`);
@@ -369,6 +379,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
 
       scope.post('/nodes', async (request, reply) => {
         const input = NodeBody.parse(request.body);
+        assertPublishable(input);
         if (ctx.store.getNode(input.id)) {
           throw new HttpError(409, 'conflict', `Узел «${input.id}» уже существует`);
         }
