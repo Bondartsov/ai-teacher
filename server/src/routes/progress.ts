@@ -116,13 +116,9 @@ function mergeChecklists(
 ): Record<string, boolean[]> {
   const merged: Record<string, boolean[]> = { ...current };
   for (const [nodeId, flags] of Object.entries(incoming)) {
-    const previous = merged[nodeId] ?? [];
-    const length = Math.max(previous.length, flags.length);
-    const next: boolean[] = [];
-    for (let index = 0; index < length; index += 1) {
-      next.push(previous[index] === true || flags[index] === true);
-    }
-    merged[nodeId] = next;
+    // Снятие галочки — явное действие пользователя: массив запроса заменяет
+    // сохранённый. OR-логика осталась только в remap-комбайнерах алиасов.
+    merged[nodeId] = flags;
   }
   return merged;
 }
