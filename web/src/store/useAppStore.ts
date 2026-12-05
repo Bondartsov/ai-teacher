@@ -12,6 +12,7 @@ import type {
 } from '@/lib/types';
 
 const MIRROR_KEY = 'st:progress-mirror';
+const PENDING_KEY = 'st:pending-save';
 const SAVE_DEBOUNCE_MS = 500;
 
 function readMirror(): ProgressPayload | null {
@@ -33,6 +34,35 @@ function writeMirror(progress: ProgressPayload): void {
     localStorage.setItem(MIRROR_KEY, JSON.stringify(progress));
   } catch {
     // Хранилище переполнено/недоступно — сервер остаётся источником истины.
+  }
+}
+
+function readPending(): ProgressPayload | null {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const base = emptyProgress() as unknown as ProgressPayload;
+    return { ...base, ...(parsed as Partial<ProgressPayload>) } as ProgressPayload;
+  } catch {
+    return null;
+  }
+}
+
+function writePending(progress: ProgressPayload): void {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(progress));
+  } catch {
+    // Хранилище недоступно — pending останется только в памяти до перезагрузки.
+  }
+}
+
+function clearPending(): void {
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // ignore
   }
 }
 
@@ -91,8 +121,10 @@ export const useAppStore = create<AppState>((set, get) => {
     queued = null;
     flushing = true;
     try {
-      await putProgress(payload);
-      writeMirror(payload);
+      const saved = await putProgress(payload);
+      // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
+      writeMirror(saved);
+      clearPending();
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
@@ -100,8 +132,9 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ sync: 'saved' });
       }
     } catch {
-      // Сервер недоступен: локальное зеркало сохраняет данные, повтор — вручную.
+      // Сервер недоступен: сохраняем и зеркало, и НЕсинхронизированный Payload.
       writeMirror(payload);
+      writePending(payload);
       if (!queued) queued = payload;
       set({ sync: 'error' });
     } finally {
@@ -141,7 +174,11 @@ export const useAppStore = create<AppState>((set, get) => {
       if (get().hydrated || get().hydrating) return;
       set({ hydrating: true });
       try {
-        const progress = await getProgress();
+        const pending = readPending();
+        // Replay через серверный merge: правки не теряются, даже если сервер
+        // был недоступен в момент сохранения.
+        const progress = pending ? await putProgress(pending) : await getProgress();
+        clearPending();
         writeMirror(progress);
         set({ progress, hydrated: true, hydrating: false, sync: 'saved' });
       } catch {
