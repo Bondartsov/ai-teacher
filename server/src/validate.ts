@@ -97,6 +97,7 @@ export function validateGraph(
 ): ValidationReport {
   const issues: ValidationIssue[] = [];
   const branchIds = new Set(branches.map((branch) => branch.id));
+  const branchStatus = new Map(branches.map((branch) => [branch.id, branch.status]));
   const nodeIds = new Set(nodes.map((node) => node.id));
   const achievementIds = new Set(achievements.map((item) => item.id));
 
@@ -122,6 +123,14 @@ export function validateGraph(
         severity: 'error',
         entity: node.id,
         message: `ветка «${node.branchId}» не существует`,
+      });
+    }
+    if (node.status === 'published' && branchStatus.get(node.branchId) !== 'published') {
+      issues.push({
+        code: 'published_under_nonpublished_branch',
+        severity: 'warning',
+        entity: node.id,
+        message: `узел опубликован, но ветвь «${node.branchId}» имеет статус «${branchStatus.get(node.branchId) ?? 'missing'}»`,
       });
     }
     if (node.tier < 1) {

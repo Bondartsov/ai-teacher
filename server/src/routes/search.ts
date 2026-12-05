@@ -60,7 +60,13 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
       }
 
       const needle = query.toLowerCase();
-      const rows = ctx.store.listNodes({ statuses: ['published', 'soon'] });
+      // Публичный поиск не видит узлы черновых/скоро-ветвей.
+      const publicBranchIds = new Set(
+        ctx.store.listBranches(['published']).map((branch) => branch.id),
+      );
+      const rows = ctx.store
+        .listNodes({ statuses: ['published', 'soon'] })
+        .filter((row) => publicBranchIds.has(row.branchId));
       const scored: Array<{ score: number; result: SearchResult }> = [];
 
       for (const row of rows) {
