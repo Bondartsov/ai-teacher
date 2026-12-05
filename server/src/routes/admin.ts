@@ -322,13 +322,26 @@ function assertNodeReferences(store: Store, input: NodeInput): void {
 export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.register(
     async (scope) => {
-      scope.addHook('preHandler', adminGuard(ctx.config));
-      // Брутфорс токена: лимит на ВСЕ админ-роуты, у которых нет явного лимита.
-      scope.addHook('onRoute', (route) => {
-        if (!route.config?.rateLimit) {
-          route.config = { ...(route.config ?? {}), rateLimit: { max: 60, timeWindow: '1 minute' } };
+      // Брутфорс токена: собственный счётчик на ВСЕ админ-роуты.
+      // @fastify/rate-limit уже выставил свои onRoute-хуки до registration
+      // этого scope, поэтому общий onRoute здесь не работает.
+      const hits = new Map<string, { count: number; resetAt: number }>();
+      scope.addHook('onRequest', async (request, reply) => {
+        const now = Date.now();
+        const entry = hits.get(request.ip);
+        if (!entry || entry.resetAt <= now) {
+          hits.set(request.ip, { count: 1, resetAt: now + 60_000 });
+          return;
+        }
+        entry.count += 1;
+        if (entry.count > 60) {
+          reply.header('Retry-After', '30');
+          return reply.code(429).send({
+            error: { code: 'RATE_LIMITED', message: 'Слишком много запросов. Повторите позже.' },
+          });
         }
       });
+      scope.addHook('preHandler', adminGuard(ctx.config));
 
       // ---- Ветки ----
       scope.get('/branches', async () => ({ branches: ctx.store.listBranches() }));
@@ -363,7 +376,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         if (nodeCount > 0) {
           return reply.code(400).send({
             error: {
-              code: 'BRANCH_NOT_EMPTY',
+              code: 'branch_not_empty',
               message: `В ветви ${nodeCount} узлов. Сначала удалите или перенесите узлы.`,
               details: { nodeCount },
             },
@@ -395,6 +408,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         if (input.id !== id) {
           throw new HttpError(400, 'id_mismatch', 'id в теле не совпадает с id в пути');
         }
+        assertPublishable(input);
         assertNodeReferences(ctx.store, input);
         ctx.store.upsertNode(input);
         logInfo('admin', 'node updated', { requestId: request.id, nodeId: id });
