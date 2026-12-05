@@ -313,6 +313,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   app.register(
     async (scope) => {
       scope.addHook('preHandler', adminGuard(ctx.config));
+      // Брутфорс токена: лимит на ВСЕ админ-роуты, у которых нет явного лимита.
+      scope.addHook('onRoute', (route) => {
+        if (!route.config?.rateLimit) {
+          route.config = { ...(route.config ?? {}), rateLimit: { max: 60, timeWindow: '1 minute' } };
+        }
+      });
 
       // ---- Ветки ----
       scope.get('/branches', async () => ({ branches: ctx.store.listBranches() }));
