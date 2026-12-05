@@ -541,6 +541,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
                 ctx.store.db.exec('DELETE FROM nodes');
                 ctx.store.db.exec('DELETE FROM branches');
                 ctx.store.db.exec('DELETE FROM achievements');
+                // Алиасы ссылаются на удалённые узлы — чистим вместе с деревом.
+                ctx.store.db.exec('DELETE FROM node_id_aliases');
               }
               for (const branch of data.branches) {
                 ctx.store.upsertBranch(branch);
