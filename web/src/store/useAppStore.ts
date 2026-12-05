@@ -30,7 +30,8 @@ function readMirror(): ProgressPayload | null {
 
 function writeMirror(progress: ProgressPayload): void {
   try {
-    // Только прогресс обучения. Токенов, заметок в логах и PII здесь нет.
+    // Зеркало хранит весь прогресс, включая заметки узлов: это localStorage,
+    // а не лог. Админ-токен в него не попадает.
     localStorage.setItem(MIRROR_KEY, JSON.stringify(progress));
   } catch {
     // Хранилище переполнено/недоступно — сервер остаётся источником истины.
@@ -91,7 +92,6 @@ interface AppState {
   closeNode: () => void;
 
   completeNode: (nodeId: string) => void;
-  uncompleteNode: (nodeId: string) => void;
   togglePractice: (nodeId: string, index: number) => void;
   setNote: (nodeId: string, text: string) => void;
   recordQuiz: (nodeId: string, score: number) => void;
@@ -228,13 +228,6 @@ export const useAppStore = create<AppState>((set, get) => {
         ...current,
         completedNodes: [...current.completedNodes, nodeId],
         lastVisit: new Date().toISOString(),
-      }));
-    },
-
-    uncompleteNode: (nodeId) => {
-      patchProgress((current) => ({
-        ...current,
-        completedNodes: current.completedNodes.filter((id) => id !== nodeId),
       }));
     },
 

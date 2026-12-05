@@ -7,7 +7,7 @@ import { adminCreateBranch, adminDeleteBranch, adminUpdateBranch, errorMessage }
 import type { Branch, BranchInput, BranchStatus, TreeResponse } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
-import { ADMIN_KEYS, useAdminBranches } from './hooks';
+import { ADMIN_KEYS, useAdminBranches, useAdminNodes } from './hooks';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -49,6 +49,7 @@ export function BranchEditor() {
   const queryClient = useQueryClient();
   const pushToast = useAppStore((state) => state.pushToast);
   const branches = useAdminBranches();
+  const nodes = useAdminNodes();
   const [form, setForm] = useState<BranchInput>(emptyBranch(0));
   const [error, setError] = useState<string | null>(null);
 
@@ -253,7 +254,7 @@ export function BranchEditor() {
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Иконка (lucide)" hint="Например: code, brain, database" htmlFor="branch-icon">
+            <Field label={ru.admin.branches.iconLabel} hint={ru.admin.branches.iconHint} htmlFor="branch-icon">
               <input
                 id="branch-icon"
                 value={form.icon}
@@ -261,7 +262,7 @@ export function BranchEditor() {
                 className="input font-mono text-xs"
               />
             </Field>
-            <Field label="Цвет" hint={ru.admin.branches.colorHint} htmlFor="branch-color">
+            <Field label={ru.admin.branches.colorLabel} hint={ru.admin.branches.colorHint} htmlFor="branch-color">
               <div className="flex gap-2">
                 <input
                   id="branch-color"
@@ -274,7 +275,7 @@ export function BranchEditor() {
                   value={form.color}
                   onChange={(event) => set('color', event.target.value)}
                   className="input font-mono text-xs"
-                  aria-label="HEX"
+                  aria-label={ru.admin.branches.hexLabel}
                 />
               </div>
             </Field>
@@ -318,7 +319,12 @@ export function BranchEditor() {
                 type="button"
                 onClick={() => {
                   if (!existing) return;
-                  const message = `${ru.admin.branches.deleteConfirm(existing.title)}\n\n${ru.admin.branches.deleteHasNodes(0)}`;
+                  const nodeCount = (nodes.data ?? []).filter(
+                    (node) => node.branchId === (existing.id ?? id),
+                  ).length;
+                  const message = nodeCount > 0
+                    ? `${ru.admin.branches.deleteConfirm(existing.title)}\n\n${ru.admin.branches.deleteHasNodes(nodeCount)}`
+                    : ru.admin.branches.deleteConfirm(existing.title);
                   if (window.confirm(message)) remove.mutate();
                 }}
                 disabled={remove.isPending}
@@ -356,7 +362,7 @@ export function BranchEditor() {
               </Field>
             </div>
             <div className="mt-3">
-              <Field label="Порядок" hint={ru.admin.branches.sortHint} htmlFor="branch-sort">
+              <Field label={ru.admin.branches.orderLabel} hint={ru.admin.branches.sortHint} htmlFor="branch-sort">
                 <input
                   id="branch-sort"
                   type="number"

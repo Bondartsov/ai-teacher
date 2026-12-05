@@ -357,7 +357,8 @@ function normalizeIssues(raw: unknown): ValidateIssue[] {
         severity,
         code: asString(item.code, 'ISSUE'),
         message: asString(item.message, ru.errors.unknown),
-        path: asString(item.path ?? item.where ?? item.nodeId) || null,
+        // Сервер валидации отдаёт `entity`, а не `path` — без fallback колонка «Где» пуста.
+        path: asString(item.path ?? item.entity ?? item.where ?? item.nodeId) || null,
       };
     });
 }
@@ -535,12 +536,6 @@ export async function adminDeleteBranch(id: string): Promise<void> {
 
 export async function adminNodes(signal?: AbortSignal): Promise<NodeDetail[]> {
   return normalizeCollection<NodeDetail>(await request<unknown>('/api/admin/nodes', { admin: true, signal }), 'nodes');
-}
-
-export async function adminNode(id: string, signal?: AbortSignal): Promise<NodeDetail> {
-  return normalizeNodeDetail(
-    await request<unknown>(`/api/admin/nodes/${encodeURIComponent(id)}`, { admin: true, signal }),
-  );
 }
 
 export async function adminCreateNode(input: NodeInput): Promise<NodeDetail> {

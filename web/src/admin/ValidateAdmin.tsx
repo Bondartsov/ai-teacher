@@ -1,8 +1,18 @@
 import { CircleAlert, CircleCheck, Info, RotateCcw, ShieldCheck } from 'lucide-react';
 import { ru } from '@/locales/ru';
 import { formatDateTime } from '@/lib/format';
+import { isRecord } from '@/lib/types';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel } from './AdminUI';
 import { useAdminValidate } from './hooks';
+
+/** Сервер отдаёт `entity`; клиентский тип пока хранит только `path`. */
+function issueLocation(issue: { path: string | null }): string {
+  if (issue.path) return issue.path;
+  const value: unknown = issue;
+  if (!isRecord(value)) return '—';
+  const entity = value.entity;
+  return typeof entity === 'string' && entity ? entity : '—';
+}
 
 /**Отчёт валидатора дерева: ошибки блокируют импорт, предупреждения — нет. */
 export function ValidateAdmin() {
@@ -73,7 +83,7 @@ export function ValidateAdmin() {
                   </td>
                   <td className="py-2.5 font-mono text-[11px] text-brass">{issue.code}</td>
                   <td className="py-2.5 text-muted">{issue.message}</td>
-                  <td className="py-2.5 font-mono text-[11px] text-faint">{issue.path ?? '—'}</td>
+                  <td className="py-2.5 font-mono text-[11px] text-faint">{issueLocation(issue)}</td>
                 </tr>
               ))}
             </tbody>
