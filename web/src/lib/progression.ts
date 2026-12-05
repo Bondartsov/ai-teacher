@@ -2,6 +2,7 @@ import {
   computeLevel as sharedComputeLevel,
   emptyProgress as sharedEmptyProgress,
   isNodeAvailable as sharedIsNodeAvailable,
+  totalXpForLevel as sharedTotalXpForLevel,
   xpForLevel as sharedXpForLevel,
 } from '@skill-tree/shared';
 import { ru } from '@/locales/ru';
@@ -16,6 +17,17 @@ export function xpForLevel(level: number): number {
   if (value && typeof value === 'object' && 'xp' in value) {
     const xp = Number((value as { xp: unknown }).xp);
     return Number.isFinite(xp) ? xp : 0;
+  }
+  return 0;
+}
+
+/** Суммарный XP, необходимый для достижения уровня. */
+export function totalXpForLevel(level: number): number {
+  const value = sharedTotalXpForLevel(level) as unknown;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value === 'object' && 'total' in value) {
+    const total = Number((value as { total: unknown }).total);
+    return Number.isFinite(total) ? total : 0;
   }
   return 0;
 }
@@ -58,9 +70,9 @@ export interface LevelProgress {
 
 export function levelProgress(xp: number): LevelProgress {
   const level = computeLevel(xp);
-  const start = level <= 1 ? 0 : xpForLevel(level - 1);
-  const next = xpForLevel(level);
-  const span = Math.max(1, next - start);
+  const start = totalXpForLevel(level);
+  const span = Math.max(1, xpForLevel(level));
+  const next = start + span;
   const current = Math.max(0, xp - start);
   const percent = Math.min(100, Math.max(0, (current / span) * 100));
   return { level, current, next, percent, toNext: Math.max(0, Math.round(next - xp)) };
