@@ -12,6 +12,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      HOST: "0.0.0.0"
       DB_PATH: /app/data/app.db
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Укажите ADMIN_TOKEN в окружении или .env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
