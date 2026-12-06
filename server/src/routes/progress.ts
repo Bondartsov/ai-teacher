@@ -27,6 +27,7 @@ const ProgressPatchSchema = z
     seenAchievements: z.array(z.string().min(1).max(128)).max(1000).optional(),
     lastVisit: z.string().min(1).max(64).optional(),
     formulaVersion: z.number().int().min(1).max(1000).optional(),
+    revision: z.number().int().min(0).max(1_000_000_000).optional(),
   })
   .strict();
 
@@ -166,14 +167,12 @@ function mergeLastVisit(current: string, incoming: string | undefined): string {
 
 /** Мержит патч в текущий прогресс. Экспортируется для тестов. */
 export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): ProgressPayload {
-  // Pending-replay может прислать УСТАРЕВШИЙ snapshot. Unions/max идемпотентны,
-  // а замена чек-листов/заметок — нет: применяем её только если входящий
-  // snapshot не старше сохранённого. Отсутствие lastVisit = старый клиент,
-  // для которого сохраняем прежнюю (заменяющую) семантику.
-  const currentTime = Date.parse(current.lastVisit);
-  const incomingTime = patch.lastVisit ? Date.parse(patch.lastVisit) : Number.NaN;
-  const replacementAllowed =
-    !patch.lastVisit || !Number.isFinite(currentTime) || !Number.isFinite(incomingTime) || incomingTime >= currentTime;
+  // Pending-replay может прислать УСТАРЕВШИЙ snapshot. lastVisit — метка
+  // активности, а не версия: правки заметок/чек-листов её не обновляют.
+  // Порядок определяет монотонный revision. Старый клиент без revision
+  // считается свежим (current+1), чтобы не ломать совместимость.
+  const incomingRevision = patch.revision ?? current.revision + 1;
+  const replacementAllowed = incomingRevision > current.revision;
 
   return {
     completedNodes: unionIds(current.completedNodes, patch.completedNodes ?? []),
@@ -187,6 +186,7 @@ export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): P
     lastVisit: mergeLastVisit(current.lastVisit, patch.lastVisit),
     // Версия формулы монотонна: откат к старой формуле пересчитал бы XP неверно.
     formulaVersion: Math.max(current.formulaVersion, patch.formulaVersion ?? current.formulaVersion),
+    revision: Math.max(current.revision, incomingRevision),
   };
 }
 

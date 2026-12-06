@@ -313,6 +313,7 @@ function normalizeProgress(raw: unknown): ProgressPayload {
     seenAchievements: asStringArray(value.seenAchievements),
     lastVisit: asString(value.lastVisit, asString(base.lastVisit, new Date().toISOString())),
     formulaVersion: asNumber(value.formulaVersion, asNumber(base.formulaVersion, 1)),
+    revision: asNumber(value.revision, asNumber(base.revision, 0)),
   };
 }
 

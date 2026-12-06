@@ -81,7 +81,7 @@ export const useAppStore = create<AppState>((set, get) => {
   let saveTimer: number | null = null;
   let queued: ProgressPayload | null = null;
   let flushing = false;
-  let seq = readPending()?.seq ?? 0;
+  let seq = Math.max(readPending()?.seq ?? 0, initialProgress().revision ?? 0);
   let sentSeq = 0;
 
   const flush = async (): Promise<void> => {
@@ -96,6 +96,7 @@ export const useAppStore = create<AppState>((set, get) => {
     sentSeq = seq;
     try {
       const saved = await putProgress(payload);
+      seq = Math.max(seq, saved.revision ?? 0);
       // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
       writeMirror(saved);
       // Не удаляем более свежий pending, появившийся во время запроса.
@@ -122,9 +123,12 @@ export const useAppStore = create<AppState>((set, get) => {
     // Persist сразу при локальном изменении: закрытие вкладки до debounce
     // не теряет правку. seq монотонен и защищает от устаревшего replay.
     seq += 1;
-    writePending(progress, seq);
-    queued = progress;
-    set({ sync: 'saving' });
+    // revision в payload — та же монотонная метка, что и seq в pending.
+    // Сервер отклоняет замену заметок/чек-листов от старого revision.
+    const withRevision: ProgressPayload = { ...progress, revision: seq };
+    writePending(withRevision, seq);
+    queued = withRevision;
+    set({ progress: withRevision, sync: 'saving' });
     if (saveTimer !== null) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
@@ -157,8 +161,9 @@ export const useAppStore = create<AppState>((set, get) => {
         const pending = readPending();
         // Replay через серверный merge: правки не теряются, даже если сервер
         // был недоступен в момент сохранения. Старый snapshot не сотрёт новые
-        // заметки/чек-листы — сервер сравнивает lastVisit.
+        // заметки/чек-листы — сервер сравнивает монотонный revision.
         const progress = pending ? await putProgress(pending.payload) : await getProgress();
+        seq = Math.max(seq, progress.revision ?? 0);
         // Если во время replay появились новые правки, их pending останется.
         clearPending(pending?.seq);
         writeMirror(progress);

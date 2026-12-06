@@ -111,6 +111,8 @@ export type ProgressPayload = {
   seenAchievements: string[];
   lastVisit: string;
   formulaVersion: number;
+  /** Монотонный номер локальной правки: защищает замену заметок/чек-листов от stale replay. */
+  revision: number;
 };
 
 /**
@@ -181,5 +183,6 @@ export function emptyProgress(): ProgressPayload {
     seenAchievements: [],
     lastVisit: new Date().toISOString(),
     formulaVersion: 1,
+    revision: 0,
   };
 }

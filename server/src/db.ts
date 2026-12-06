@@ -225,6 +225,10 @@ export function parseProgressPayload(raw: string): ProgressPayload {
         typeof data.formulaVersion === 'number' && Number.isFinite(data.formulaVersion)
           ? data.formulaVersion
           : 1,
+      revision:
+        typeof data.revision === 'number' && Number.isFinite(data.revision)
+          ? Math.max(0, Math.floor(data.revision))
+          : 0,
     };
   } catch {
     return fallback;

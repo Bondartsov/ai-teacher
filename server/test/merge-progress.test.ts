@@ -64,11 +64,13 @@ describe('mergeProgress', () => {
   it('устаревший pending-replay не перезаписывает свежие заметки и чек-листы', () => {
     const current = {
       ...base(),
+      revision: 5,
       lastVisit: '2026-06-02T00:00:00.000Z',
       notes: { 'n-a': 'свежая заметка' },
       practiceChecklists: { 'n-a': [true, true] },
     };
     const stale = mergeProgress(current, {
+      revision: 3,
       lastVisit: '2026-06-01T00:00:00.000Z',
       notes: { 'n-a': '' },
       practiceChecklists: { 'n-a': [false, false] },
@@ -76,9 +78,48 @@ describe('mergeProgress', () => {
     });
     expect(stale.notes).toEqual({ 'n-a': 'свежая заметка' });
     expect(stale.practiceChecklists['n-a']).toEqual([true, true]);
+    expect(stale.revision).toBe(5);
     // Идемпотентные поля всё равно применяются.
     expect(stale.completedNodes).toContain('n-c');
     expect(stale.lastVisit).toBe('2026-06-02T00:00:00.000Z');
+  });
+
+  it('одинаковое lastVisit не даёт старому revision перезаписать новые данные', () => {
+    const current = {
+      ...base(),
+      revision: 7,
+      lastVisit: '2026-06-02T00:00:00.000Z',
+      notes: { 'n-a': 'новая заметка' },
+      practiceChecklists: { 'n-a': [true, true] },
+    };
+    const stale = mergeProgress(current, {
+      revision: 4,
+      lastVisit: '2026-06-02T00:00:00.000Z',
+      notes: { 'n-a': 'старая заметка' },
+      practiceChecklists: { 'n-a': [false, false] },
+    });
+    expect(stale.notes).toEqual({ 'n-a': 'новая заметка' });
+    expect(stale.practiceChecklists['n-a']).toEqual([true, true]);
+    expect(stale.revision).toBe(7);
+  });
+
+  it('более свежий revision применяет заметку и чек-лист при том же lastVisit', () => {
+    const current = {
+      ...base(),
+      revision: 7,
+      lastVisit: '2026-06-02T00:00:00.000Z',
+      notes: { 'n-a': 'старая заметка' },
+      practiceChecklists: { 'n-a': [true, true] },
+    };
+    const fresh = mergeProgress(current, {
+      revision: 8,
+      lastVisit: '2026-06-02T00:00:00.000Z',
+      notes: { 'n-a': 'ещё новее' },
+      practiceChecklists: { 'n-a': [false, true] },
+    });
+    expect(fresh.notes).toEqual({ 'n-a': 'ещё новее' });
+    expect(fresh.practiceChecklists['n-a']).toEqual([false, true]);
+    expect(fresh.revision).toBe(8);
   });
 
   it('не мутирует текущий прогресс сообщением', () => {
