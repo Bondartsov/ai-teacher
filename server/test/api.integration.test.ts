@@ -214,7 +214,8 @@ describe('rate-limit админ-роутов (F-08)', () => {
     for (let index = 0; index < 61; index += 1) {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/admin/logs',
+        // Роут БЕЗ собственного config.rateLimit — проверяем именно scope-хук.
+        url: '/api/admin/branches',
         headers: ADMIN_HEADERS,
       });
       statuses.push(response.statusCode);

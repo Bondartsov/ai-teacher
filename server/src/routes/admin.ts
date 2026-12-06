@@ -335,9 +335,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         }
         entry.count += 1;
         if (entry.count > 60) {
-          reply.header('Retry-After', '30');
+          reply.header('Retry-After', '60');
           return reply.code(429).send({
-            error: { code: 'RATE_LIMITED', message: 'Слишком много запросов. Повторите позже.' },
+            error: { code: 'rate_limited', message: 'Слишком много запросов. Повторите позже.' },
           });
         }
       });
@@ -579,6 +579,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
                 ctx.store.upsertBranch(branch);
               }
               for (const node of data.nodes) {
+                // Импорт не должен обходить publish guard из CRUD.
+                assertPublishable(node);
                 ctx.store.upsertNode(node);
               }
               for (const achievement of data.achievements) {
