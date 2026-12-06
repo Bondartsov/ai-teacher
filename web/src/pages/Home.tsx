@@ -73,13 +73,6 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** Экранирует id ветви для селектора атрибута, с fallback для старых браузеров. */
-function escapeBranchId(id: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(id);
-  // ID ветвей — латиница, цифры и дефис; прочее экранируем вручную.
-  return id.replace(/[^A-Za-z0-9_-]/g, (char) => `\\${char}`);
-}
-
 function nodeStateLabel(state: NodeState): string {
   switch (state) {
     case 'completed':
@@ -564,8 +557,10 @@ export function Home() {
     if (!branchId) return;
     // Панель уже скрыта — возвращаем фокус на кнопку ветви-инициатора.
     window.requestAnimationFrame(() => {
-      const selector = `.map-node[data-branch-id="${escapeBranchId(branchId)}"]`;
-      document.querySelector<HTMLButtonElement>(selector)?.focus();
+      // Ищем по dataset, а не через селектор: спецсимволы в ID не требуют экранирования.
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.map-node'))
+        .find((element) => element.dataset.branchId === branchId)
+        ?.focus();
     });
   }, [selectBranch, selectedBranchId, updateParams]);
 

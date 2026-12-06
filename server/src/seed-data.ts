@@ -198,7 +198,7 @@ export const BRANCHES: BranchSeed[] = [
     description: 'Когда ИИ приносит пользу, а когда это дорогая игрушка.',
     positionX: 0,
     positionY: 980,
-    requiredLevel: 4,
+    requiredLevel: 3,
     sortOrder: 11,
   },
 ];

@@ -49,7 +49,7 @@ const EnvSchema = z.object({
     emptyToUndefined,
     z.enum(['development', 'test', 'production']).default('development'),
   ),
-  HOST: z.preprocess(emptyToUndefined, z.string().min(1).default('0.0.0.0')),
+  HOST: z.preprocess(emptyToUndefined, z.string().min(1).default('127.0.0.1')),
 });
 
 /**

@@ -83,9 +83,13 @@ function toInput(node: NodeDetail): NodeInput {
 
 type Tab = 'theory' | 'practice' | 'resources' | 'preview';
 
-function newQuestion(index: number): Quiz {
+let questionSeq = 0;
+
+/** ID уникален в рамках сессии: индекс нельзя использовать — после удаления он повторяется. */
+function newQuestion(): Quiz {
+  questionSeq += 1;
   return {
-    id: `q${index + 1}`,
+    id: `q-${Date.now()}-${questionSeq}`,
     type: 'single',
     q: '',
     options: ['', ''],
@@ -443,7 +447,7 @@ export function NodeEditor() {
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => set('quiz', [...form.quiz, newQuestion(form.quiz.length)])}
+                onClick={() => set('quiz', [...form.quiz, newQuestion()])}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.quizAdd}

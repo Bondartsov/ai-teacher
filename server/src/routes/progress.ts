@@ -27,6 +27,7 @@ const ProgressPatchSchema = z
     seenAchievements: z.array(z.string().min(1).max(128)).max(1000).optional(),
     lastVisit: z.string().min(1).max(64).optional(),
     formulaVersion: z.number().int().min(1).max(1000).optional(),
+    revision: z.number().int().min(0).max(1_000_000_000).optional(),
   })
   .strict();
 
@@ -116,13 +117,9 @@ function mergeChecklists(
 ): Record<string, boolean[]> {
   const merged: Record<string, boolean[]> = { ...current };
   for (const [nodeId, flags] of Object.entries(incoming)) {
-    const previous = merged[nodeId] ?? [];
-    const length = Math.max(previous.length, flags.length);
-    const next: boolean[] = [];
-    for (let index = 0; index < length; index += 1) {
-      next.push(previous[index] === true || flags[index] === true);
-    }
-    merged[nodeId] = next;
+    // Снятие галочки — явное действие пользователя: массив запроса заменяет
+    // сохранённый. OR-логика осталась только в remap-комбайнерах алиасов.
+    merged[nodeId] = flags;
   }
   return merged;
 }
@@ -170,16 +167,27 @@ function mergeLastVisit(current: string, incoming: string | undefined): string {
 
 /** Мержит патч в текущий прогресс. Экспортируется для тестов. */
 export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): ProgressPayload {
+  // Pending-replay может прислать УСТАРЕВШИЙ snapshot. lastVisit — метка
+  // активности, а не версия: правки заметок/чек-листов её не обновляют.
+  // Порядок определяет монотонный revision. Клиент без revision не получает
+  // искусственную версию и НЕ может заменить заметки/чек-листы; при этом
+  // независимые поля продолжают сливаться по обычным правилам.
+  const incomingRevision = patch.revision ?? current.revision;
+  const replacementAllowed = patch.revision !== undefined && incomingRevision > current.revision;
+
   return {
     completedNodes: unionIds(current.completedNodes, patch.completedNodes ?? []),
-    practiceChecklists: mergeChecklists(current.practiceChecklists, patch.practiceChecklists ?? {}),
-    notes: mergeNotes(current.notes, patch.notes ?? {}),
+    practiceChecklists: replacementAllowed
+      ? mergeChecklists(current.practiceChecklists, patch.practiceChecklists ?? {})
+      : current.practiceChecklists,
+    notes: replacementAllowed ? mergeNotes(current.notes, patch.notes ?? {}) : current.notes,
     spentSkillPoints: unionIds(current.spentSkillPoints, patch.spentSkillPoints ?? []),
     quizPassed: mergeQuizPassed(current.quizPassed, patch.quizPassed ?? {}),
     seenAchievements: unionIds(current.seenAchievements, patch.seenAchievements ?? []),
     lastVisit: mergeLastVisit(current.lastVisit, patch.lastVisit),
     // Версия формулы монотонна: откат к старой формуле пересчитал бы XP неверно.
     formulaVersion: Math.max(current.formulaVersion, patch.formulaVersion ?? current.formulaVersion),
+    revision: Math.max(current.revision, incomingRevision),
   };
 }
 

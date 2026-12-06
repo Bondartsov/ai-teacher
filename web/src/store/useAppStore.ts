@@ -3,6 +3,7 @@ import { emptyProgress } from '@skill-tree/shared';
 import { getProgress, putProgress } from '@/lib/api';
 import { clearAdminToken, readAdminToken, writeAdminToken } from '@/lib/adminToken';
 import { recordVisit } from '@/lib/visits';
+import { clearPending, readPending, writePending } from './pendingSave';
 import type {
   MobileView,
   ProgressPayload,
@@ -29,7 +30,8 @@ function readMirror(): ProgressPayload | null {
 
 function writeMirror(progress: ProgressPayload): void {
   try {
-    // Только прогресс обучения. Токенов, заметок в логах и PII здесь нет.
+    // Зеркало хранит весь прогресс, включая заметки узлов: это localStorage,
+    // а не лог. Админ-токен в него не попадает.
     localStorage.setItem(MIRROR_KEY, JSON.stringify(progress));
   } catch {
     // Хранилище переполнено/недоступно — сервер остаётся источником истины.
@@ -61,7 +63,6 @@ interface AppState {
   closeNode: () => void;
 
   completeNode: (nodeId: string) => void;
-  uncompleteNode: (nodeId: string) => void;
   togglePractice: (nodeId: string, index: number) => void;
   setNote: (nodeId: string, text: string) => void;
   recordQuiz: (nodeId: string, score: number) => void;
@@ -80,6 +81,8 @@ export const useAppStore = create<AppState>((set, get) => {
   let saveTimer: number | null = null;
   let queued: ProgressPayload | null = null;
   let flushing = false;
+  let seq = Math.max(readPending()?.seq ?? 0, initialProgress().revision ?? 0);
+  let sentSeq = 0;
 
   const flush = async (): Promise<void> => {
     if (flushing) return;
@@ -90,9 +93,14 @@ export const useAppStore = create<AppState>((set, get) => {
     const payload = queued;
     queued = null;
     flushing = true;
+    sentSeq = seq;
     try {
-      await putProgress(payload);
-      writeMirror(payload);
+      const saved = await putProgress(payload);
+      seq = Math.max(seq, saved.revision ?? 0);
+      // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
+      writeMirror(saved);
+      // Не удаляем более свежий pending, появившийся во время запроса.
+      clearPending(sentSeq);
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
@@ -100,8 +108,10 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ sync: 'saved' });
       }
     } catch {
-      // Сервер недоступен: локальное зеркало сохраняет данные, повтор — вручную.
+      // Сервер недоступен: сохраняем и зеркало, и НЕсинхронизированный Payload.
+      // writePending не перезапишет более свежий snapshot, появившийся в полёте.
       writeMirror(payload);
+      writePending(payload, sentSeq);
       if (!queued) queued = payload;
       set({ sync: 'error' });
     } finally {
@@ -110,8 +120,15 @@ export const useAppStore = create<AppState>((set, get) => {
   };
 
   const scheduleSave = (progress: ProgressPayload): void => {
-    queued = progress;
-    set({ sync: 'saving' });
+    // Persist сразу при локальном изменении: закрытие вкладки до debounce
+    // не теряет правку. seq монотонен и защищает от устаревшего replay.
+    seq += 1;
+    // revision в payload — та же монотонная метка, что и seq в pending.
+    // Сервер отклоняет замену заметок/чек-листов от старого revision.
+    const withRevision: ProgressPayload = { ...progress, revision: seq };
+    writePending(withRevision, seq);
+    queued = withRevision;
+    set({ progress: withRevision, sync: 'saving' });
     if (saveTimer !== null) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
@@ -141,9 +158,17 @@ export const useAppStore = create<AppState>((set, get) => {
       if (get().hydrated || get().hydrating) return;
       set({ hydrating: true });
       try {
-        const progress = await getProgress();
+        const pending = readPending();
+        // Replay через серверный merge: правки не теряются, даже если сервер
+        // был недоступен в момент сохранения. Старый snapshot не сотрёт новые
+        // заметки/чек-листы — сервер сравнивает монотонный revision.
+        const progress = pending ? await putProgress(pending.payload) : await getProgress();
+        seq = Math.max(seq, progress.revision ?? 0);
+        // Если во время replay появились новые правки, их pending останется.
+        clearPending(pending?.seq);
         writeMirror(progress);
-        set({ progress, hydrated: true, hydrating: false, sync: 'saved' });
+        set({ progress, hydrated: true, hydrating: false, sync: queued ? 'saving' : 'saved' });
+        if (queued) scheduleSave(queued);
       } catch {
         set({
           progress: initialProgress(),
@@ -191,13 +216,6 @@ export const useAppStore = create<AppState>((set, get) => {
         ...current,
         completedNodes: [...current.completedNodes, nodeId],
         lastVisit: new Date().toISOString(),
-      }));
-    },
-
-    uncompleteNode: (nodeId) => {
-      patchProgress((current) => ({
-        ...current,
-        completedNodes: current.completedNodes.filter((id) => id !== nodeId),
       }));
     },
 

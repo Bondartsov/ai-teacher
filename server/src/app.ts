@@ -153,7 +153,9 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     });
 
     app.get('/*', async (request, reply) => {
-      if (request.url.startsWith('/api')) {
+      // query-string не должен превращать `/apix` в «неизвестный API-роут».
+      const path = request.url.split('?')[0] ?? '';
+      if (path === '/api' || path.startsWith('/api/')) {
         return reply.code(404).send({ error: { code: 'not_found', message: 'Маршрут не найден' } });
       }
       const params = request.params as Record<string, string | undefined>;

@@ -38,12 +38,18 @@ export function registerNodeRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
 
     const admin = isAdminRequest(ctx.config, request);
-    if (row.status !== 'published' && !admin) {
-      logInfo('node', 'hidden node requested', { requestId: request.id, nodeId: id, status: row.status });
+    const branch = ctx.store.getBranch(row.branchId);
+    // Публичный узел под черновой/скоро-ветвью не существует для читателя.
+    if (!admin && (row.status !== 'published' || !branch || branch.status !== 'published')) {
+      logInfo('node', 'hidden node requested', {
+        requestId: request.id,
+        nodeId: id,
+        status: row.status,
+        branchStatus: branch?.status ?? 'missing',
+      });
       return reply.code(404).send({ error: { code: 'not_found', message: 'Узел не найден' } });
     }
 
-    const branch = ctx.store.getBranch(row.branchId);
     return toNodeDetail(row, branch?.status ?? 'published');
   });
 }

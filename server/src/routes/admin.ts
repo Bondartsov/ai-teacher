@@ -274,6 +274,16 @@ function buildBundle(store: Store): {
 }
 
 /** Проверяет ссылки и циклы перед записью узла. */
+function assertPublishable(input: NodeInput): void {
+  if (input.status !== 'published') return;
+  if (input.contentMd.trim() === '') {
+    throw new HttpError(400, 'publish_incomplete', 'Нельзя опубликовать узел без теории');
+  }
+  if (input.quiz.length === 0) {
+    throw new HttpError(400, 'publish_incomplete', 'Нельзя опубликовать узел без квиза');
+  }
+}
+
 function assertNodeReferences(store: Store, input: NodeInput): void {
   if (!store.getBranch(input.branchId)) {
     throw new HttpError(400, 'broken_branch', `Ветка «${input.branchId}» не существует`);
@@ -312,6 +322,25 @@ function assertNodeReferences(store: Store, input: NodeInput): void {
 export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.register(
     async (scope) => {
+      // Брутфорс токена: собственный счётчик на ВСЕ админ-роуты.
+      // @fastify/rate-limit уже выставил свои onRoute-хуки до registration
+      // этого scope, поэтому общий onRoute здесь не работает.
+      const hits = new Map<string, { count: number; resetAt: number }>();
+      scope.addHook('onRequest', async (request, reply) => {
+        const now = Date.now();
+        const entry = hits.get(request.ip);
+        if (!entry || entry.resetAt <= now) {
+          hits.set(request.ip, { count: 1, resetAt: now + 60_000 });
+          return;
+        }
+        entry.count += 1;
+        if (entry.count > 60) {
+          reply.header('Retry-After', '60');
+          return reply.code(429).send({
+            error: { code: 'rate_limited', message: 'Слишком много запросов. Повторите позже.' },
+          });
+        }
+      });
       scope.addHook('preHandler', adminGuard(ctx.config));
 
       // ---- Ветки ----
@@ -347,7 +376,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         if (nodeCount > 0) {
           return reply.code(400).send({
             error: {
-              code: 'BRANCH_NOT_EMPTY',
+              code: 'branch_not_empty',
               message: `В ветви ${nodeCount} узлов. Сначала удалите или перенесите узлы.`,
               details: { nodeCount },
             },
@@ -363,6 +392,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
 
       scope.post('/nodes', async (request, reply) => {
         const input = NodeBody.parse(request.body);
+        assertPublishable(input);
         if (ctx.store.getNode(input.id)) {
           throw new HttpError(409, 'conflict', `Узел «${input.id}» уже существует`);
         }
@@ -378,6 +408,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         if (input.id !== id) {
           throw new HttpError(400, 'id_mismatch', 'id в теле не совпадает с id в пути');
         }
+        assertPublishable(input);
         assertNodeReferences(ctx.store, input);
         ctx.store.upsertNode(input);
         logInfo('admin', 'node updated', { requestId: request.id, nodeId: id });
@@ -541,11 +572,15 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
                 ctx.store.db.exec('DELETE FROM nodes');
                 ctx.store.db.exec('DELETE FROM branches');
                 ctx.store.db.exec('DELETE FROM achievements');
+                // Алиасы ссылаются на удалённые узлы — чистим вместе с деревом.
+                ctx.store.db.exec('DELETE FROM node_id_aliases');
               }
               for (const branch of data.branches) {
                 ctx.store.upsertBranch(branch);
               }
               for (const node of data.nodes) {
+                // Импорт не должен обходить publish guard из CRUD.
+                assertPublishable(node);
                 ctx.store.upsertNode(node);
               }
               for (const achievement of data.achievements) {
