@@ -166,10 +166,21 @@ function mergeLastVisit(current: string, incoming: string | undefined): string {
 
 /** Мержит патч в текущий прогресс. Экспортируется для тестов. */
 export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): ProgressPayload {
+  // Pending-replay может прислать УСТАРЕВШИЙ snapshot. Unions/max идемпотентны,
+  // а замена чек-листов/заметок — нет: применяем её только если входящий
+  // snapshot не старше сохранённого. Отсутствие lastVisit = старый клиент,
+  // для которого сохраняем прежнюю (заменяющую) семантику.
+  const currentTime = Date.parse(current.lastVisit);
+  const incomingTime = patch.lastVisit ? Date.parse(patch.lastVisit) : Number.NaN;
+  const replacementAllowed =
+    !patch.lastVisit || !Number.isFinite(currentTime) || !Number.isFinite(incomingTime) || incomingTime >= currentTime;
+
   return {
     completedNodes: unionIds(current.completedNodes, patch.completedNodes ?? []),
-    practiceChecklists: mergeChecklists(current.practiceChecklists, patch.practiceChecklists ?? {}),
-    notes: mergeNotes(current.notes, patch.notes ?? {}),
+    practiceChecklists: replacementAllowed
+      ? mergeChecklists(current.practiceChecklists, patch.practiceChecklists ?? {})
+      : current.practiceChecklists,
+    notes: replacementAllowed ? mergeNotes(current.notes, patch.notes ?? {}) : current.notes,
     spentSkillPoints: unionIds(current.spentSkillPoints, patch.spentSkillPoints ?? []),
     quizPassed: mergeQuizPassed(current.quizPassed, patch.quizPassed ?? {}),
     seenAchievements: unionIds(current.seenAchievements, patch.seenAchievements ?? []),

@@ -3,6 +3,7 @@ import { emptyProgress } from '@skill-tree/shared';
 import { getProgress, putProgress } from '@/lib/api';
 import { clearAdminToken, readAdminToken, writeAdminToken } from '@/lib/adminToken';
 import { recordVisit } from '@/lib/visits';
+import { clearPending, readPending, writePending } from './pendingSave';
 import type {
   MobileView,
   ProgressPayload,
@@ -12,7 +13,6 @@ import type {
 } from '@/lib/types';
 
 const MIRROR_KEY = 'st:progress-mirror';
-const PENDING_KEY = 'st:pending-save';
 const SAVE_DEBOUNCE_MS = 500;
 
 function readMirror(): ProgressPayload | null {
@@ -35,35 +35,6 @@ function writeMirror(progress: ProgressPayload): void {
     localStorage.setItem(MIRROR_KEY, JSON.stringify(progress));
   } catch {
     // Хранилище переполнено/недоступно — сервер остаётся источником истины.
-  }
-}
-
-function readPending(): ProgressPayload | null {
-  try {
-    const raw = localStorage.getItem(PENDING_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    const base = emptyProgress() as unknown as ProgressPayload;
-    return { ...base, ...(parsed as Partial<ProgressPayload>) } as ProgressPayload;
-  } catch {
-    return null;
-  }
-}
-
-function writePending(progress: ProgressPayload): void {
-  try {
-    localStorage.setItem(PENDING_KEY, JSON.stringify(progress));
-  } catch {
-    // Хранилище недоступно — pending останется только в памяти до перезагрузки.
-  }
-}
-
-function clearPending(): void {
-  try {
-    localStorage.removeItem(PENDING_KEY);
-  } catch {
-    // ignore
   }
 }
 
@@ -110,6 +81,8 @@ export const useAppStore = create<AppState>((set, get) => {
   let saveTimer: number | null = null;
   let queued: ProgressPayload | null = null;
   let flushing = false;
+  let seq = readPending()?.seq ?? 0;
+  let sentSeq = 0;
 
   const flush = async (): Promise<void> => {
     if (flushing) return;
@@ -120,11 +93,13 @@ export const useAppStore = create<AppState>((set, get) => {
     const payload = queued;
     queued = null;
     flushing = true;
+    sentSeq = seq;
     try {
       const saved = await putProgress(payload);
       // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
       writeMirror(saved);
-      clearPending();
+      // Не удаляем более свежий pending, появившийся во время запроса.
+      clearPending(sentSeq);
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
@@ -133,8 +108,9 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     } catch {
       // Сервер недоступен: сохраняем и зеркало, и НЕсинхронизированный Payload.
+      // writePending не перезапишет более свежий snapshot, появившийся в полёте.
       writeMirror(payload);
-      writePending(payload);
+      writePending(payload, sentSeq);
       if (!queued) queued = payload;
       set({ sync: 'error' });
     } finally {
@@ -143,6 +119,10 @@ export const useAppStore = create<AppState>((set, get) => {
   };
 
   const scheduleSave = (progress: ProgressPayload): void => {
+    // Persist сразу при локальном изменении: закрытие вкладки до debounce
+    // не теряет правку. seq монотонен и защищает от устаревшего replay.
+    seq += 1;
+    writePending(progress, seq);
     queued = progress;
     set({ sync: 'saving' });
     if (saveTimer !== null) window.clearTimeout(saveTimer);
@@ -176,11 +156,14 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         const pending = readPending();
         // Replay через серверный merge: правки не теряются, даже если сервер
-        // был недоступен в момент сохранения.
-        const progress = pending ? await putProgress(pending) : await getProgress();
-        clearPending();
+        // был недоступен в момент сохранения. Старый snapshot не сотрёт новые
+        // заметки/чек-листы — сервер сравнивает lastVisit.
+        const progress = pending ? await putProgress(pending.payload) : await getProgress();
+        // Если во время replay появились новые правки, их pending останется.
+        clearPending(pending?.seq);
         writeMirror(progress);
-        set({ progress, hydrated: true, hydrating: false, sync: 'saved' });
+        set({ progress, hydrated: true, hydrating: false, sync: queued ? 'saving' : 'saved' });
+        if (queued) scheduleSave(queued);
       } catch {
         set({
           progress: initialProgress(),

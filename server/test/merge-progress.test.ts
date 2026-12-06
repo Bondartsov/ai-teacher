@@ -51,6 +51,36 @@ describe('mergeProgress', () => {
     expect(mergeProgress(base(), { formulaVersion: 7 }).formulaVersion).toBe(7);
   });
 
+  it('заменяет заметки и берёт более позднее lastVisit', () => {
+    const current = { ...base(), notes: { 'n-a': 'старая заметка' } };
+    const merged = mergeProgress(current, {
+      notes: { 'n-a': 'новая заметка', 'n-b': '' },
+      lastVisit: '2026-06-01T00:00:00.000Z',
+    });
+    expect(merged.notes).toEqual({ 'n-a': 'новая заметка' });
+    expect(merged.lastVisit).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('устаревший pending-replay не перезаписывает свежие заметки и чек-листы', () => {
+    const current = {
+      ...base(),
+      lastVisit: '2026-06-02T00:00:00.000Z',
+      notes: { 'n-a': 'свежая заметка' },
+      practiceChecklists: { 'n-a': [true, true] },
+    };
+    const stale = mergeProgress(current, {
+      lastVisit: '2026-06-01T00:00:00.000Z',
+      notes: { 'n-a': '' },
+      practiceChecklists: { 'n-a': [false, false] },
+      completedNodes: ['n-c'],
+    });
+    expect(stale.notes).toEqual({ 'n-a': 'свежая заметка' });
+    expect(stale.practiceChecklists['n-a']).toEqual([true, true]);
+    // Идемпотентные поля всё равно применяются.
+    expect(stale.completedNodes).toContain('n-c');
+    expect(stale.lastVisit).toBe('2026-06-02T00:00:00.000Z');
+  });
+
   it('не мутирует текущий прогресс сообщением', () => {
     const current = base();
     const snapshot = JSON.stringify(current);
