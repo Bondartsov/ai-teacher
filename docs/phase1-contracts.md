@@ -221,7 +221,7 @@ ai_teacher/
 ### Факт 7.Payload и слияние
 <!-- @единица id=факт-7 вид=факт -->
 
-`ProgressPayload` содержит `completedNodes`, `practiceChecklists`, `notes`, `spentSkillPoints`, `quizPassed`, `seenAchievements`, `lastVisit`, `formulaVersion`. Тело и ответ — плоский объект, без обёртки. Неизвестные поля отклоняются строгой схемой. Объединение при повторной записи:
+`ProgressPayload` содержит `completedNodes`, `practiceChecklists`, `notes`, `spentSkillPoints`, `quizPassed`, `seenAchievements`, `lastVisit`, `formulaVersion`, `revision` (монотонный номер локальной правки; совпадает с `seq` в pending-save). Тело и ответ — плоский объект, без обёртки. Неизвестные поля отклоняются строгой схемой. Объединение при повторной записи:
 
 | Ключ | Правило |
 |---|---|
@@ -230,6 +230,7 @@ ai_teacher/
 | `notes` | пустая строка удаляет заметку, иначе значение заменяется |
 | `quizPassed` | максимум из сохранённого и нового балла |
 | `lastVisit`, `formulaVersion` | более позднее время и большая версия |
+| `revision` | максимум; замена заметок/чек-листов только при `incoming > current` |
 
 Идентификаторы узлов в входящем прогрессе пересчитываются по таблице алиасов до слияния, поэтому старый снимок не теряется после перенумерации. Неизвестные базе идентификаторы сохраняются как есть.
 
