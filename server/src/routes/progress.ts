@@ -169,10 +169,11 @@ function mergeLastVisit(current: string, incoming: string | undefined): string {
 export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): ProgressPayload {
   // Pending-replay может прислать УСТАРЕВШИЙ snapshot. lastVisit — метка
   // активности, а не версия: правки заметок/чек-листов её не обновляют.
-  // Порядок определяет монотонный revision. Старый клиент без revision
-  // считается свежим (current+1), чтобы не ломать совместимость.
-  const incomingRevision = patch.revision ?? current.revision + 1;
-  const replacementAllowed = incomingRevision > current.revision;
+  // Порядок определяет монотонный revision. Клиент без revision не получает
+  // искусственную версию и НЕ может заменить заметки/чек-листы; при этом
+  // независимые поля продолжают сливаться по обычным правилам.
+  const incomingRevision = patch.revision ?? current.revision;
+  const replacementAllowed = patch.revision !== undefined && incomingRevision > current.revision;
 
   return {
     completedNodes: unionIds(current.completedNodes, patch.completedNodes ?? []),

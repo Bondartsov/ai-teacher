@@ -25,6 +25,7 @@ describe('mergeProgress', () => {
   it('заменяет practiceChecklists для присланных узлов (F-02)', () => {
     const current = base();
     const merged = mergeProgress(current, {
+      revision: 1,
       practiceChecklists: { 'n-a': [false, true] },
     });
 
@@ -54,6 +55,7 @@ describe('mergeProgress', () => {
   it('заменяет заметки и берёт более позднее lastVisit', () => {
     const current = { ...base(), notes: { 'n-a': 'старая заметка' } };
     const merged = mergeProgress(current, {
+      revision: 1,
       notes: { 'n-a': 'новая заметка', 'n-b': '' },
       lastVisit: '2026-06-01T00:00:00.000Z',
     });
@@ -120,6 +122,59 @@ describe('mergeProgress', () => {
     expect(fresh.notes).toEqual({ 'n-a': 'ещё новее' });
     expect(fresh.practiceChecklists['n-a']).toEqual([false, true]);
     expect(fresh.revision).toBe(8);
+  });
+
+  it('старый клиент без revision не перезаписывает новые заметки', () => {
+    const current = {
+      ...base(),
+      revision: 5,
+      notes: { 'n-a': 'свежая заметка' },
+    };
+    const merged = mergeProgress(current, { notes: { 'n-a': 'старая заметка' } });
+    expect(merged.notes).toEqual({ 'n-a': 'свежая заметка' });
+    expect(merged.revision).toBe(5);
+  });
+
+  it('старый клиент без revision не перезаписывает новый чек-лист', () => {
+    const current = {
+      ...base(),
+      revision: 5,
+      practiceChecklists: { 'n-a': [true, true] },
+    };
+    const merged = mergeProgress(current, { practiceChecklists: { 'n-a': [false, false] } });
+    expect(merged.practiceChecklists['n-a']).toEqual([true, true]);
+    expect(merged.revision).toBe(5);
+  });
+
+  it('старый клиент без revision по-прежнему обновляет независимые поля', () => {
+    const current = { ...base(), revision: 5, lastVisit: '2026-06-01T00:00:00.000Z' };
+    const merged = mergeProgress(current, {
+      completedNodes: ['n-c'],
+      quizPassed: { 'n-a': 95 },
+      spentSkillPoints: ['perk-x'],
+      seenAchievements: ['badge-x'],
+      formulaVersion: 4,
+      lastVisit: '2026-06-02T00:00:00.000Z',
+    });
+    expect(merged.completedNodes).toContain('n-c');
+    expect(merged.quizPassed['n-a']).toBe(95);
+    expect(merged.spentSkillPoints).toContain('perk-x');
+    expect(merged.seenAchievements).toContain('badge-x');
+    expect(merged.formulaVersion).toBe(4);
+    expect(merged.lastVisit).toBe('2026-06-02T00:00:00.000Z');
+    expect(merged.revision).toBe(5);
+  });
+
+  it('новый клиент с revision продолжает сохранять изменения', () => {
+    const current = { ...base(), revision: 5, notes: { 'n-a': 'старая' } };
+    const merged = mergeProgress(current, {
+      revision: 6,
+      notes: { 'n-a': 'новая' },
+      practiceChecklists: { 'n-a': [false] },
+    });
+    expect(merged.notes).toEqual({ 'n-a': 'новая' });
+    expect(merged.practiceChecklists['n-a']).toEqual([false]);
+    expect(merged.revision).toBe(6);
   });
 
   it('не мутирует текущий прогресс сообщением', () => {
