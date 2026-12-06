@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#070a12" />
-    <!-- Хэш разрешает инлайн-скрипт темы при script-src 'self'. -->
+    <!-- Хэши разрешают инлайн-скрипт темы и dev-преамбулу react-refresh (Vite). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'sha256-+jrM6X+vBFEVFLBc9xlt1Cq6QuZHcOYX1YpVCaN2e3M='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      content="default-src 'self'; script-src 'self' 'sha256-+jrM6X+vBFEVFLBc9xlt1Cq6QuZHcOYX1YpVCaN2e3M=' 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     />
     <script>
       try {
