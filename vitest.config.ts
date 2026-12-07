@@ -2,8 +2,14 @@
  * Тестовая конфигурация vitest.
  *
  * Алиасы повторяют алиасы сборки: `@skill-tree/shared` — исходники общего
- * контракта, `@` — исходники веб-клиента. Тесты лежат вне `src/`, поэтому не
- * попадают в рабочую сборку и в typecheck воркспейсов.
+ * контракта, `@` — исходники веб-клиента. Большинство тестов лежит вне `src/`
+ * и не попадает в рабочую сборку; компонентные smoke-тесты живут рядом с
+ * компонентами (`web/src/**`).
+ *
+ * По умолчанию окружение `node`. Компонентные тесты (`*.test.tsx`) объявляют
+ * `// @vitest-environment jsdom` docblock'ом в начале файла: в vitest 5 опции
+ * `environmentMatchGlobs` больше нет, а docblock — поддерживаемый способ
+ * (парсер `detectCodeBlock` в vitest).
  */
 
 import { fileURLToPath } from 'node:url';
@@ -18,7 +24,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['{shared,server,web}/**/*.test.ts'],
+    include: ['{shared,server,web}/**/*.test.{ts,tsx}'],
     testTimeout: 20_000,
   },
 });
