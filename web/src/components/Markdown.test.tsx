@@ -71,12 +71,20 @@ describe('Markdown', () => {
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
   });
 
-  it('вырезает HTML-теги, вставленные в текст ссылки', () => {
+  it('собирает ссылку и вырезает опасный HTML из её текста', () => {
     const { container } = render(
-      <Markdown source={'[<script>alert(1)</script>](https://example.com)'} />,
+      <Markdown source={'[клик <img src=x onerror=alert(1)>](https://example.com)'} />,
     );
 
-    expect(container.querySelector('script')).toBeNull();
-    expect(container.innerHTML.toLowerCase()).not.toContain('<script');
+    // Ссылка действительно распарсена, а не потеряна вместе с HTML-меткой.
+    const link = container.querySelector<HTMLAnchorElement>('a[href="https://example.com"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent?.trim()).toBe('клик');
+
+    // Опасный тег и его атрибут в DOM не попали.
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('[onerror]')).toBeNull();
+    expect(container.innerHTML.toLowerCase()).not.toContain('<img');
+    expect(container.innerHTML.toLowerCase()).not.toContain('onerror');
   });
 });

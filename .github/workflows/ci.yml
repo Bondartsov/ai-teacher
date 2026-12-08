@@ -17,7 +17,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          # jsdom@31 требует Node ^22.22.2 в линии 22.x — точный пин снимает дрейф
+          node-version: '22.22.2'
           cache: 'npm'
 
       - name: Install dependencies
