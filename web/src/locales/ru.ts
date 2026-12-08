@@ -398,6 +398,27 @@ export const ru = {
       removeAnswer: 'Удалить вариант',
       quizItems: 'Пункты чек-листа',
       quizHint: 'Подсказка',
+      quizLimitsHint:
+        'Лимиты: до 20 вопросов, до 12 вариантов (пунктов) в вопросе, текст вопроса — до 1000 символов, вариант — до 500.',
+      quizTypeHint:
+        'При смене типа текст вариантов и отметки сохраняются: варианты становятся пунктами чек-листа (и наоборот), ответ пересчитывается автоматически.',
+      quizLimitQuestions: (max: number) => `Превышен лимит: максимум ${max} вопросов. Сохранение заблокировано.`,
+      quizLimitQuestion: (question: number, max: number) =>
+        `Q${question}: текст вопроса длиннее ${max} символов. Сохранение заблокировано.`,
+      quizLimitRows: (question: number, max: number) =>
+        `Q${question}: больше ${max} вариантов/пунктов. Сохранение заблокировано.`,
+      quizLimitRowText: (question: number, max: number) =>
+        `Q${question}: текст варианта длиннее ${max} символов. Сохранение заблокировано.`,
+      quizLimitHint: (question: number, max: number) =>
+        `Q${question}: подсказка длиннее ${max} символов. Сохранение заблокировано.`,
+      plainTextHint:
+        'Заголовок, краткое описание и вопросы квиза — обычный текст: markdown здесь не рендерится.',
+      practiceChecklistHint:
+        'Чек-лист практики собирается только из строк вида «- [ ] текст»: каждая такая строка становится пунктом.',
+      dragQuestion: 'Перетащить вопрос',
+      dragAnswer: 'Перетащить вариант',
+      duplicateQuestion: 'Дублировать вопрос',
+      duplicateAnswer: 'Дублировать вариант',
       saveChanges: 'Сохранить изменения',
       saveDraft: 'Сохранить черновик',
       publish: 'Опубликовать',

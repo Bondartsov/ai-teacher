@@ -7,6 +7,16 @@ import type {
 } from '@skill-tree/shared';
 
 export type { Branch, NodeDetail, ProgressPayload, Quiz, TreeNode };
+export {
+  QUIZ_HINT_MAX,
+  QUIZ_MAX_ITEMS,
+  QUIZ_MAX_OPTIONS,
+  QUIZ_MAX_QUESTIONS,
+  QUIZ_MIN_ITEMS,
+  QUIZ_MIN_OPTIONS,
+  QUIZ_OPTION_MAX,
+  QUIZ_Q_MAX,
+} from '@skill-tree/shared';
 
 export type BranchStatus = 'draft' | 'published' | 'soon';
 export type NodeStatus = 'draft' | 'published' | 'soon';

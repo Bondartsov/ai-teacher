@@ -295,4 +295,105 @@ describe('NodeEditor', () => {
     await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.adminUpdateNode).mock.calls[0]![1].status).toBe('draft');
   });
+
+  it('смена типа вопроса конвертирует варианты и ответ, не теряя текст', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([
+      makeNode({
+        quiz: [
+          {
+            id: 'q1',
+            type: 'single',
+            q: 'Вопрос',
+            options: ['Альфа', 'Бета', 'Гамма'],
+            answer: 1,
+            hint: '',
+          },
+        ],
+      }),
+    ]);
+    renderEditor();
+    await screen.findByDisplayValue('Серверный заголовок');
+
+    fireEvent.change(screen.getByLabelText('Тип'), { target: { value: 'multi' } });
+    expect(screen.getByDisplayValue('Альфа')).toBeTruthy();
+    expect(screen.getByDisplayValue('Бета')).toBeTruthy();
+    expect(screen.getByDisplayValue('Гамма')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.adminUpdateNode).mock.calls[0]![1].quiz[0]).toMatchObject({
+      type: 'multi',
+      options: ['Альфа', 'Бета', 'Гамма'],
+      answer: [1],
+    });
+  });
+
+  it('дублирование вопроса создаёт копию, а DnD меняет порядок в сохраняемом квизе', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([
+      makeNode({
+        quiz: [
+          { id: 'q1', type: 'single', q: 'Первый', options: ['A', 'B'], answer: 0, hint: '' },
+          { id: 'q2', type: 'single', q: 'Второй', options: ['C', 'D'], answer: 0, hint: '' },
+        ],
+      }),
+    ]);
+    const { container } = renderEditor();
+    await screen.findByDisplayValue('Первый');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Дублировать вопрос Q1' }));
+    let order = Array.from(container.querySelectorAll('[data-drag-question]')).map((element) =>
+      element.getAttribute('data-drag-question'),
+    );
+    expect(order).toHaveLength(3);
+    expect(screen.getAllByDisplayValue('Первый')).toHaveLength(2);
+
+    // Нативный HTML5 DnD: тянем третий вопрос (копия) на первый, бросаем «до».
+    const handles = container.querySelectorAll('[data-drag-question]');
+    const source = handles[2] as HTMLElement;
+    const target = handles[0] as HTMLElement;
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn(() => ''),
+    };
+    fireEvent.dragStart(source, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer, clientY: -1 });
+    fireEvent.drop(target, { dataTransfer });
+
+    order = Array.from(container.querySelectorAll('[data-drag-question]')).map((element) =>
+      element.getAttribute('data-drag-question'),
+    );
+    expect(order[0]).not.toBe('q1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
+    const savedQuiz = vi.mocked(api.adminUpdateNode).mock.calls[0]![1].quiz;
+    expect(savedQuiz).toHaveLength(3);
+    expect(savedQuiz[0]!.id).toBe(order[0]);
+    expect(savedQuiz[1]!.id).toBe(order[1]);
+    expect(savedQuiz[2]!.id).toBe(order[2]);
+    expect(savedQuiz[0]!.q).toBe('Второй');
+    expect(savedQuiz[2]!.q).toBe('Первый');
+  });
+
+  it('счётчик и валидация не дают сохранить превышение лимита вопроса', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([
+      makeNode({
+        quiz: [{ id: 'q1', type: 'single', q: 'Короткий', options: ['A', 'B'], answer: 0, hint: '' }],
+      }),
+    ]);
+    const { container } = renderEditor();
+    await screen.findByDisplayValue('Серверный заголовок');
+
+    const questionField = container.querySelector<HTMLTextAreaElement>('#quiz-q-0')!;
+    fireEvent.change(questionField, { target: { value: 'x'.repeat(1001) } });
+
+    expect(screen.getByText('1001/1000')).toBeTruthy();
+    const saveButton = screen.getByRole('button', { name: 'Сохранить изменения' }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    fireEvent.click(saveButton);
+    expect(vi.mocked(api.adminUpdateNode)).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('длиннее 1000 символов');
+  });
 });

@@ -24,6 +24,26 @@ export const NODE_STATUSES: readonly BranchStatus[] = ['draft', 'published', 'so
 /** Порог успешной сдачи квиза, проценты. */
 export const QUIZ_PASS_THRESHOLD = 80;
 
+/**
+ * Лимиты квиза — единый источник для серверной zod-схемы и клиентского
+ * редактора. Меняются здесь, чтобы UI и API не разъезжались.
+ */
+export const QUIZ_MAX_QUESTIONS = 20;
+/** Максимум вариантов ответа у вопроса типа single/multi. */
+export const QUIZ_MAX_OPTIONS = 12;
+/** Максимум пунктов у вопроса типа checklist. */
+export const QUIZ_MAX_ITEMS = 12;
+/** Максимальная длина текста вопроса, символов. */
+export const QUIZ_Q_MAX = 1000;
+/** Максимальная длина одного варианта/пункта, символов. */
+export const QUIZ_OPTION_MAX = 500;
+/** Максимальная длина подсказки к вопросу, символов. */
+export const QUIZ_HINT_MAX = 1000;
+/** Минимум вариантов ответа для single/multi. */
+export const QUIZ_MIN_OPTIONS = 2;
+/** Минимум пунктов для checklist. */
+export const QUIZ_MIN_ITEMS = 1;
+
 /** Ветка дерева навыков. */
 export type Branch = {
   id: string;

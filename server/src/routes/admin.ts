@@ -7,7 +7,18 @@
  * проверяется до записи.
  */
 
-import type { Achievement, Branch } from '@skill-tree/shared';
+import {
+  QUIZ_HINT_MAX,
+  QUIZ_MAX_ITEMS,
+  QUIZ_MAX_OPTIONS,
+  QUIZ_MAX_QUESTIONS,
+  QUIZ_MIN_ITEMS,
+  QUIZ_MIN_OPTIONS,
+  QUIZ_OPTION_MAX,
+  QUIZ_Q_MAX,
+  type Achievement,
+  type Branch,
+} from '@skill-tree/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../app';
@@ -54,18 +65,18 @@ const QuizSchema = z
   .object({
     id: IdSchema,
     type: z.enum(['single', 'multi', 'checklist']),
-    q: z.string().min(1).max(1000),
-    options: z.array(z.string().min(1).max(500)).max(12).optional(),
+    q: z.string().min(1).max(QUIZ_Q_MAX),
+    options: z.array(z.string().min(1).max(QUIZ_OPTION_MAX)).max(QUIZ_MAX_OPTIONS).optional(),
     answer: z.union([z.number().int(), z.array(z.number().int())]).optional(),
-    items: z.array(z.string().min(1).max(500)).max(12).optional(),
-    hint: z.string().max(1000).optional(),
+    items: z.array(z.string().min(1).max(QUIZ_OPTION_MAX)).max(QUIZ_MAX_ITEMS).optional(),
+    hint: z.string().max(QUIZ_HINT_MAX).optional(),
   })
   .strict()
   .superRefine((quiz, ctx) => {
     if (quiz.type === 'single') {
       const options = quiz.options ?? [];
-      if (options.length < 2) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['options'], message: 'single: нужно минимум 2 варианта' });
+      if (options.length < QUIZ_MIN_OPTIONS) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['options'], message: `single: нужно минимум ${QUIZ_MIN_OPTIONS} варианта` });
       }
       if (typeof quiz.answer !== 'number' || quiz.answer < 0 || quiz.answer >= options.length) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['answer'], message: 'single: answer — индекс существующего варианта' });
@@ -73,8 +84,8 @@ const QuizSchema = z
     } else if (quiz.type === 'multi') {
       const options = quiz.options ?? [];
       const answers = Array.isArray(quiz.answer) ? quiz.answer : [];
-      if (options.length < 2) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['options'], message: 'multi: нужно минимум 2 варианта' });
+      if (options.length < QUIZ_MIN_OPTIONS) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['options'], message: `multi: нужно минимум ${QUIZ_MIN_OPTIONS} варианта` });
       }
       if (answers.length === 0 || answers.some((index) => index < 0 || index >= options.length)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['answer'], message: 'multi: answer — непустой массив индексов вариантов' });
@@ -82,7 +93,7 @@ const QuizSchema = z
     } else {
       const items = quiz.items ?? [];
       const answers = Array.isArray(quiz.answer) ? quiz.answer : [];
-      if (items.length === 0) {
+      if (items.length < QUIZ_MIN_ITEMS) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['items'], message: 'checklist: нужен минимум один пункт' });
       }
       if (answers.length === 0 || answers.some((index) => index < 0 || index >= items.length)) {
@@ -127,7 +138,7 @@ const NodeBody = z
     status: StatusSchema,
     sortOrder: z.number().int().min(0).max(100_000).default(0),
     achievementId: IdSchema.nullable().default(null),
-    quiz: z.array(QuizSchema).max(20).default([]),
+    quiz: z.array(QuizSchema).max(QUIZ_MAX_QUESTIONS).default([]),
   })
   .strict()
   .refine((node) => new Set(node.requires).size === node.requires.length, {

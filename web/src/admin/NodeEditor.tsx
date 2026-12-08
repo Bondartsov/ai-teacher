@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
 import { Link, useBeforeUnload, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import MDEditor from '@uiw/react-md-editor';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
+  Copy,
   Eye,
+  GripVertical,
   Plus,
   RotateCcw,
   Save,
@@ -21,8 +35,17 @@ import {
   isApiError,
 } from '@/lib/api';
 import { isRecord } from '@/lib/types';
+import {
+  QUIZ_HINT_MAX,
+  QUIZ_MAX_OPTIONS,
+  QUIZ_MAX_QUESTIONS,
+  QUIZ_OPTION_MAX,
+  QUIZ_Q_MAX,
+  type NodeDetail,
+  type NodeInput,
+  type NodeStatus,
+} from '@/lib/types';
 import { Markdown } from '@/components/Markdown';
-import type { NodeDetail, NodeInput, NodeStatus, Quiz } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
 import { confirmLeaveDirty, setDirty } from './dirtyGuard';
@@ -36,6 +59,27 @@ import {
   writeNodeDraft,
   type NodeDraft,
 } from './nodeDraft';
+import {
+  addDraftRow,
+  changeDraftType,
+  draftsFromQuiz,
+  duplicateDraft,
+  duplicateDraftRow,
+  findQuizLimitIssue,
+  moveDraft,
+  moveDraftRow,
+  newDraft,
+  quizFromDrafts,
+  removeDraftRow,
+  rowLimit,
+  stepDraft,
+  stepDraftRow,
+  toggleDraftRow,
+  updateDraftRow,
+  type QuizDraft,
+  type QuizLimitIssue,
+  type QuizType,
+} from './quizDraft';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const NEW_NODE_KEY = '__new__';
@@ -96,19 +140,66 @@ function toInput(node: NodeDetail): NodeInput {
 
 type Tab = 'theory' | 'practice' | 'resources' | 'preview';
 
-let questionSeq = 0;
+let quizSeq = 0;
 
-/** ID уникален в рамках сессии: индекс нельзя использовать — после удаления он повторяется. */
-function newQuestion(): Quiz {
-  questionSeq += 1;
-  return {
-    id: `q-${Date.now()}-${questionSeq}`,
-    type: 'single',
-    q: '',
-    options: ['', ''],
-    answer: 0,
-    hint: '',
-  };
+/** Уникальный id вопроса/строки в рамках сессии; в серверный контракт не попадает. */
+function nextQuizId(prefix: 'q' | 'r'): string {
+  quizSeq += 1;
+  return `${prefix}-${Date.now()}-${quizSeq}`;
+}
+
+/** Локализованное сообщение о первом превышении лимитов квиза. */
+function quizLimitMessage(issue: QuizLimitIssue): string {
+  const question = issue.index + 1;
+  switch (issue.code) {
+    case 'questions':
+      return ru.admin.nodes.quizLimitQuestions(QUIZ_MAX_QUESTIONS);
+    case 'question':
+      return ru.admin.nodes.quizLimitQuestion(question, QUIZ_Q_MAX);
+    case 'rows':
+      return ru.admin.nodes.quizLimitRows(question, QUIZ_MAX_OPTIONS);
+    case 'option':
+      return ru.admin.nodes.quizLimitRowText(question, QUIZ_OPTION_MAX);
+    case 'hint':
+      return ru.admin.nodes.quizLimitHint(question, QUIZ_HINT_MAX);
+  }
+}
+
+/** Textarea с авто-высотой: длинный текст не прячется в одну строку. */
+function AutoTextarea({
+  id,
+  value,
+  onChange,
+  ariaLabel,
+  className = 'input',
+  maxHeight = 160,
+}: {
+  id?: string;
+  value: string;
+  onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
+  ariaLabel?: string;
+  className?: string;
+  maxHeight?: number;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const resize = useCallback(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.min(element.scrollHeight, maxHeight)}px`;
+  }, [maxHeight]);
+  useLayoutEffect(resize, [resize, value]);
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      className={`${className} resize-none overflow-y-auto`}
+      rows={1}
+      value={value}
+      onChange={onChange}
+      aria-label={ariaLabel}
+    />
+  );
 }
 
 /** Редактор узла: метаданные, markdown, квиз и превью читателя. */
@@ -124,9 +215,14 @@ export function NodeEditor() {
   const branches = useAdminBranches();
   const [form, setForm] = useState<NodeInput>(emptyNode);
   const [initial, setInitial] = useState<NodeInput>(emptyNode);
+  const [quizDrafts, setQuizDrafts] = useState<QuizDraft[]>([]);
   const [tab, setTab] = useState<Tab>('theory');
   const [error, setError] = useState<string | null>(null);
   const [storedDraft, setStoredDraft] = useState<NodeDraft | null>(null);
+  const [questionDrag, setQuestionDrag] = useState<string | null>(null);
+  const [questionDrop, setQuestionDrop] = useState<{ id: string; after: boolean } | null>(null);
+  const [rowDrag, setRowDrag] = useState<{ questionId: string; rowId: string } | null>(null);
+  const [rowDrop, setRowDrop] = useState<{ questionId: string; rowId: string; after: boolean } | null>(null);
   const syncedKeyRef = useRef<string | null>(null);
 
   const existing = useMemo(
@@ -144,6 +240,7 @@ export function NodeEditor() {
       const next = toInput(existing);
       setForm(next);
       setInitial(next);
+      setQuizDrafts(draftsFromQuiz(next.quiz, () => nextQuizId('r')));
       setError(null);
       syncedKeyRef.current = existing.id;
       const draft = readNodeDraft(existing.id);
@@ -161,6 +258,7 @@ export function NodeEditor() {
     const blank = { ...emptyNode(), branchId: branches.data[0]!.id };
     setForm(blank);
     setInitial(blank);
+    setQuizDrafts([]);
     syncedKeyRef.current = NEW_NODE_KEY;
   }, [existing, routeIsNew, createdId, branches.data]);
 
@@ -202,6 +300,96 @@ export function NodeEditor() {
     setError(null);
   };
 
+  /** Единая точка правки квиза: черновики строк и серверный `form.quiz` меняются вместе. */
+  const applyQuiz = (next: QuizDraft[]) => {
+    setQuizDrafts(next);
+    setForm((current) => ({ ...current, quiz: quizFromDrafts(next) }));
+    setStoredDraft(null);
+    setError(null);
+  };
+
+  const updateQuizDraft = (index: number, update: (draft: QuizDraft) => QuizDraft) => {
+    applyQuiz(quizDrafts.map((draft, position) => (position === index ? update(draft) : draft)));
+  };
+
+  const limitIssue = useMemo(() => findQuizLimitIssue(quizDrafts), [quizDrafts]);
+  const limitText = limitIssue ? quizLimitMessage(limitIssue) : null;
+
+  // DnD вопросов и вариантов: тот же нативный паттерн, что в NodesAdmin
+  // (dragStart → dragOver с вычислением «до/после» → drop → dragEnd).
+  const handleQuestionDragStart = (event: DragEvent<HTMLElement>, id: string) => {
+    setQuestionDrag(id);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', id);
+  };
+
+  const handleQuestionDragOver = (event: DragEvent<HTMLDivElement>, targetId: string) => {
+    if (!questionDrag || questionDrag === targetId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY >= rect.top + rect.height / 2;
+    setQuestionDrop((current) =>
+      current?.id === targetId && current.after === after ? current : { id: targetId, after },
+    );
+  };
+
+  const handleQuestionDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (questionDrag && questionDrop) {
+      applyQuiz(moveDraft(quizDrafts, questionDrag, questionDrop.id, questionDrop.after));
+    }
+    setQuestionDrag(null);
+    setQuestionDrop(null);
+  };
+
+  const handleQuestionDragEnd = () => {
+    setQuestionDrag(null);
+    setQuestionDrop(null);
+  };
+
+  const handleRowDragStart = (event: DragEvent<HTMLElement>, questionId: string, rowId: string) => {
+    setRowDrag({ questionId, rowId });
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', rowId);
+  };
+
+  const handleRowDragOver = (
+    event: DragEvent<HTMLDivElement>,
+    questionId: string,
+    rowId: string,
+  ) => {
+    if (!rowDrag || rowDrag.questionId !== questionId || rowDrag.rowId === rowId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY >= rect.top + rect.height / 2;
+    setRowDrop((current) =>
+      current?.questionId === questionId && current.rowId === rowId && current.after === after
+        ? current
+        : { questionId, rowId, after },
+    );
+  };
+
+  const handleRowDrop = (event: DragEvent<HTMLDivElement>, questionIndex: number) => {
+    // Перетаскивается вопрос — не перехватываем drop, пусть сработает карточка.
+    if (!rowDrag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (rowDrop && rowDrag.questionId === rowDrop.questionId) {
+      updateQuizDraft(questionIndex, (draft) =>
+        moveDraftRow(draft, rowDrag.rowId, rowDrop.rowId, rowDrop.after),
+      );
+    }
+    setRowDrag(null);
+    setRowDrop(null);
+  };
+
+  const handleRowDragEnd = () => {
+    setRowDrag(null);
+    setRowDrop(null);
+  };
+
   const save = useMutation({
     mutationFn: (input: NodeInput) =>
       editingId ? adminUpdateNode(editingId, input) : adminCreateNode(input),
@@ -240,6 +428,7 @@ export function NodeEditor() {
       const savedInput = toInput(saved);
       setForm(savedInput);
       setInitial(savedInput);
+      setQuizDrafts(draftsFromQuiz(savedInput.quiz, () => nextQuizId('r')));
       setStoredDraft(null);
       syncedKeyRef.current = saved.id;
       if (isNew) setCreatedId(saved.id);
@@ -270,6 +459,11 @@ export function NodeEditor() {
   const submit = (status: NodeStatus) => {
     const title = form.title.trim();
     const nodeId = (form.id ?? '').trim();
+    if (limitText) {
+      // Превышение лимитов блокирует сохранение: сервер всё равно отклонит.
+      setError(limitText);
+      return;
+    }
     if (!title) {
       setError(ru.common.required);
       return;
@@ -302,6 +496,7 @@ export function NodeEditor() {
   /** «Откатить изменения»: явная синхронизация формы со снимком. */
   const rollback = () => {
     setForm(initial);
+    setQuizDrafts(draftsFromQuiz(initial.quiz, () => nextQuizId('r')));
     setError(null);
     setStoredDraft(null);
     if (editingId) clearNodeDraft(editingId);
@@ -310,6 +505,7 @@ export function NodeEditor() {
   const restoreDraft = () => {
     if (!storedDraft) return;
     setForm(storedDraft.data);
+    setQuizDrafts(draftsFromQuiz(storedDraft.data.quiz, () => nextQuizId('r')));
     setStoredDraft(null);
     setError(null);
   };
@@ -317,52 +513,6 @@ export function NodeEditor() {
   const discardDraft = () => {
     if (editingId) clearNodeDraft(editingId);
     setStoredDraft(null);
-  };
-
-  const updateQuestion = (index: number, patch: Partial<Quiz>) => {
-    setStoredDraft(null);
-    setForm((current) => ({
-      ...current,
-      quiz: current.quiz.map((question, position) => (position === index ? { ...question, ...patch } : question)),
-    }));
-  };
-
-  /** Список вариантов/пунктов: ответы хранятся индексами, поэтому при правке списка пересчитываем индексы. */
-  const setAnswerRows = (index: number, key: 'options' | 'items', rows: string[]) => {
-    setStoredDraft(null);
-    setForm((current) => ({
-      ...current,
-      quiz: current.quiz.map((question, position) => {
-        if (position !== index) return question;
-        const answer = Array.isArray(question.answer) ? [...question.answer] : [];
-        if (key === 'items') return { ...question, items: rows, answer: answer.filter((value) => value < rows.length) };
-        return {
-          ...question,
-          options: rows,
-          answer: question.type === 'single'
-            ? typeof question.answer === 'number' && question.answer < rows.length ? question.answer : 0
-            : answer.filter((value) => value < rows.length),
-        };
-      }),
-    }));
-  };
-
-  const toggleAnswer = (index: number, optionIndex: number) => {
-    setStoredDraft(null);
-    setForm((current) => ({
-      ...current,
-      quiz: current.quiz.map((question, position) => {
-        if (position !== index) return question;
-        if (question.type === 'single') return { ...question, answer: optionIndex };
-        const currentAnswer = Array.isArray(question.answer) ? question.answer : [];
-        return {
-          ...question,
-          answer: currentAnswer.includes(optionIndex)
-            ? currentAnswer.filter((value) => value !== optionIndex)
-            : [...currentAnswer, optionIndex].sort((a, b) => a - b),
-        };
-      }),
-    }));
   };
 
   if (!routeIsNew && !existing && nodes.isLoading) return <AdminLoading />;
@@ -480,6 +630,7 @@ export function NodeEditor() {
               value={form.summary}
               onChange={(event) => set('summary', event.target.value)}
             />
+            <p className="text-[11px] leading-4 text-faint">{ru.admin.nodes.plainTextHint}</p>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -523,8 +674,6 @@ export function NodeEditor() {
             </select>
             <p className="mt-1 text-[11px] leading-4 text-faint">{ru.admin.nodes.requiresHint}</p>
           </div>
-
-          <p className="mt-3 text-[11px] leading-4 text-faint">{ru.admin.nodes.dragStub}</p>
         </AdminPanel>
 
         <div className="space-y-4">
@@ -572,144 +721,370 @@ export function NodeEditor() {
                   preview="edit"
                 />
               )}
+              {tab === 'practice' ? (
+                <p className="mt-2 text-[11px] leading-4 text-faint">
+                  {ru.admin.nodes.practiceChecklistHint}
+                </p>
+              ) : null}
             </div>
           </AdminPanel>
 
           <AdminPanel>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg text-parchment">{ru.admin.nodes.quiz}</h2>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => set('quiz', [...form.quiz, newQuestion()])}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                {ru.admin.nodes.quizAdd}
-              </button>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg text-parchment">{ru.admin.nodes.quiz}</h2>
+                <p className="mt-1 text-[11px] leading-4 text-faint">{ru.admin.nodes.quizLimitsHint}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-mono text-[10px] ${
+                    quizDrafts.length > QUIZ_MAX_QUESTIONS ? 'text-bad' : 'text-faint'
+                  }`}
+                >
+                  {quizDrafts.length}/{QUIZ_MAX_QUESTIONS}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={quizDrafts.length >= QUIZ_MAX_QUESTIONS}
+                  onClick={() => applyQuiz([...quizDrafts, newDraft(nextQuizId('q'), () => nextQuizId('r'))])}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {ru.admin.nodes.quizAdd}
+                </button>
+              </div>
             </div>
 
-            {form.quiz.length === 0 ? (
+            {limitText ? (
+              <p
+                className="mt-2 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-[11px] text-bad"
+                role="alert"
+              >
+                {limitText}
+              </p>
+            ) : null}
+
+            {quizDrafts.length === 0 ? (
               <p className="mt-3 text-xs text-faint">{ru.admin.nodes.quizEmpty}</p>
             ) : (
               <div className="mt-4 space-y-4">
-                {form.quiz.map((question, index) => (
-                  <div key={question.id} className="rounded-xl border border-[color:var(--line)] bg-ink-900/40 p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-brass">Q{index + 1}</span>
-                      <select
-                        className="input h-8 flex-1 py-0 text-xs"
-                        value={question.type}
-                        onChange={(event) => {
-                          const type = event.target.value as Quiz['type'];
-                          updateQuestion(index, {
-                            type,
-                            options: type === 'checklist' ? undefined : question.options?.length ? question.options : ['', ''],
-                            items: type === 'checklist' ? question.items?.length ? question.items : [''] : undefined,
-                            answer: type === 'single' ? 0 : [],
-                          });
-                        }}
-                        aria-label={ru.admin.nodes.quizType}
-                      >
-                        <option value="single">single</option>
-                        <option value="multi">multi</option>
-                        <option value="checklist">checklist</option>
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => set('quiz', form.quiz.filter((_, position) => position !== index))}
-                        aria-label={`${ru.common.remove} Q${index + 1}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
+                {quizDrafts.map((draft, index) => {
+                  const qOver = draft.q.length > QUIZ_Q_MAX;
+                  const hintOver = draft.hint.length > QUIZ_HINT_MAX;
+                  const maxRows = rowLimit(draft.type);
+                  return (
+                    <div
+                      key={draft.id}
+                      className={`rounded-xl border bg-ink-900/40 p-3 ${
+                        questionDrop?.id === draft.id
+                          ? 'border-brass/50 ring-1 ring-brass/30'
+                          : 'border-[color:var(--line)]'
+                      }`}
+                      onDragOver={(event) => handleQuestionDragOver(event, draft.id)}
+                      onDrop={handleQuestionDrop}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="cursor-grab text-faint"
+                          draggable
+                          data-drag-question={draft.id}
+                          aria-label={`${ru.admin.nodes.dragQuestion} Q${index + 1}`}
+                          title={ru.admin.nodes.dragQuestion}
+                          onDragStart={(event) => handleQuestionDragStart(event, draft.id)}
+                          onDragEnd={handleQuestionDragEnd}
+                        >
+                          <GripVertical className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-brass">
+                          Q{index + 1}
+                        </span>
+                        <select
+                          className="input h-8 flex-1 py-0 text-xs"
+                          value={draft.type}
+                          onChange={(event) =>
+                            updateQuizDraft(index, (current) =>
+                              changeDraftType(current, event.target.value as QuizType),
+                            )
+                          }
+                          aria-label={ru.admin.nodes.quizType}
+                        >
+                          <option value="single">single</option>
+                          <option value="multi">multi</option>
+                          <option value="checklist">checklist</option>
+                        </select>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm px-1.5"
+                            disabled={index === 0}
+                            onClick={() => applyQuiz(stepDraft(quizDrafts, draft.id, -1))}
+                            aria-label={`${ru.admin.nodes.moveUp} Q${index + 1}`}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm px-1.5"
+                            disabled={index === quizDrafts.length - 1}
+                            onClick={() => applyQuiz(stepDraft(quizDrafts, draft.id, 1))}
+                            aria-label={`${ru.admin.nodes.moveDown} Q${index + 1}`}
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm px-1.5"
+                            onClick={() =>
+                              applyQuiz([
+                                ...quizDrafts.slice(0, index + 1),
+                                duplicateDraft(draft, nextQuizId('q'), () => nextQuizId('r')),
+                                ...quizDrafts.slice(index + 1),
+                              ])
+                            }
+                            aria-label={`${ru.admin.nodes.duplicateQuestion} Q${index + 1}`}
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm px-1.5"
+                            onClick={() =>
+                              applyQuiz(quizDrafts.filter((_, position) => position !== index))
+                            }
+                            aria-label={`${ru.common.remove} Q${index + 1}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
 
-                    <div className="mt-2 field">
-                      <label className="label" htmlFor={`quiz-q-${index}`}>{ru.admin.nodes.quizQuestion}</label>
-                      <input
-                        id={`quiz-q-${index}`}
-                        className="input"
-                        value={question.q}
-                        onChange={(event) => updateQuestion(index, { q: event.target.value })}
-                      />
-                    </div>
+                      <p className="mt-1 text-[11px] leading-4 text-faint">{ru.admin.nodes.quizTypeHint}</p>
 
-                    {(() => {
-                      const isChecklist = question.type === 'checklist';
-                      const key = isChecklist ? 'items' : 'options';
-                      const rows = isChecklist ? (question.items ?? []) : (question.options ?? []);
-                      const answers = question.type === 'single'
-                        ? [typeof question.answer === 'number' ? question.answer : 0]
-                        : Array.isArray(question.answer) ? question.answer : [];
-                      return (
-                        <div className="mt-3">
-                          <span className="label">{isChecklist ? ru.admin.nodes.quizItems : ru.admin.nodes.quizOptions}</span>
-                          <p className="mb-2 text-[11px] leading-4 text-faint">{ru.admin.nodes.quizAnswerHint}</p>
-                          <div className="space-y-1.5">
-                            {rows.map((row, rowIndex) => (
-                              <div key={`${key}-${index}-${rowIndex}`} className="quiz-answer-row flex items-center gap-2">
-                                <span className="w-5 shrink-0 text-right font-mono text-[10px] text-faint">{rowIndex + 1}</span>
-                                <input
-                                  className="input h-9 min-w-0 flex-1 py-0 text-xs"
-                                  value={row}
-                                  onChange={(event) => setAnswerRows(index, key, rows.map((value, position) => (position === rowIndex ? event.target.value : value)))}
-                                  aria-label={`${ru.admin.nodes.answer} ${rowIndex + 1}`}
-                                />
-                                <label className="flex shrink-0 items-center gap-1 text-[11px] text-muted">
+                      <div className="mt-2 field">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="label" htmlFor={`quiz-q-${index}`}>
+                            {ru.admin.nodes.quizQuestion}
+                          </label>
+                          <span
+                            className={`font-mono text-[10px] ${qOver ? 'text-bad' : 'text-faint'}`}
+                          >
+                            {draft.q.length}/{QUIZ_Q_MAX}
+                          </span>
+                        </div>
+                        <AutoTextarea
+                          id={`quiz-q-${index}`}
+                          className={`input py-2 ${qOver ? 'border-bad/50' : ''}`}
+                          value={draft.q}
+                          onChange={(event) =>
+                            updateQuizDraft(index, (current) => ({ ...current, q: event.target.value }))
+                          }
+                          maxHeight={160}
+                        />
+                      </div>
+
+                      <div className="mt-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="label">
+                            {draft.type === 'checklist'
+                              ? ru.admin.nodes.quizItems
+                              : ru.admin.nodes.quizOptions}
+                          </span>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              draft.rows.length > maxRows ? 'text-bad' : 'text-faint'
+                            }`}
+                          >
+                            {draft.rows.length}/{maxRows}
+                          </span>
+                        </div>
+                        <p className="mb-2 text-[11px] leading-4 text-faint">
+                          {ru.admin.nodes.quizAnswerHint}
+                        </p>
+                        <div className="space-y-1.5">
+                          {draft.rows.map((row, rowIndex) => {
+                            const rowOver = row.text.length > QUIZ_OPTION_MAX;
+                            const isRowDropTarget =
+                              rowDrop?.questionId === draft.id && rowDrop.rowId === row.id;
+                            return (
+                              <div
+                                key={row.id}
+                                className={`quiz-answer-row flex items-start gap-2 rounded-lg ${
+                                  isRowDropTarget ? 'bg-brass/5 ring-1 ring-brass/30' : ''
+                                }`}
+                                onDragOver={(event) =>
+                                  handleRowDragOver(event, draft.id, row.id)
+                                }
+                                onDrop={(event) => handleRowDrop(event, index)}
+                              >
+                                <span
+                                  className="mt-1.5 cursor-grab text-faint"
+                                  draggable
+                                  data-drag-row={`${draft.id}:${row.id}`}
+                                  aria-label={`${ru.admin.nodes.dragAnswer} Q${index + 1}.${rowIndex + 1}`}
+                                  title={ru.admin.nodes.dragAnswer}
+                                  onDragStart={(event) =>
+                                    handleRowDragStart(event, draft.id, row.id)
+                                  }
+                                  onDragEnd={handleRowDragEnd}
+                                >
+                                  <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
+                                </span>
+                                <span className="mt-1.5 w-5 shrink-0 text-right font-mono text-[10px] text-faint">
+                                  {rowIndex + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <AutoTextarea
+                                    className={`input min-h-9 w-full py-1.5 text-xs ${
+                                      rowOver ? 'border-bad/50' : ''
+                                    }`}
+                                    value={row.text}
+                                    onChange={(event) =>
+                                      updateQuizDraft(index, (current) =>
+                                        updateDraftRow(current, row.id, event.target.value),
+                                      )
+                                    }
+                                    ariaLabel={`${ru.admin.nodes.answer} ${rowIndex + 1}`}
+                                    maxHeight={120}
+                                  />
+                                  <p
+                                    className={`mt-0.5 text-right font-mono text-[10px] ${
+                                      rowOver ? 'text-bad' : 'text-faint'
+                                    }`}
+                                  >
+                                    {row.text.length}/{QUIZ_OPTION_MAX}
+                                  </p>
+                                </div>
+                                <label className="mt-1.5 flex shrink-0 items-center gap-1 text-[11px] text-muted">
                                   <input
-                                    type={question.type === 'single' ? 'radio' : 'checkbox'}
-                                    name={question.type === 'single' ? `quiz-answer-${index}` : undefined}
-                                    checked={answers.includes(rowIndex)}
-                                    onChange={() => toggleAnswer(index, rowIndex)}
+                                    type={draft.type === 'single' ? 'radio' : 'checkbox'}
+                                    name={draft.type === 'single' ? `quiz-answer-${draft.id}` : undefined}
+                                    checked={row.correct}
+                                    onChange={() =>
+                                      updateQuizDraft(index, (current) =>
+                                        toggleDraftRow(current, row.id),
+                                      )
+                                    }
                                     aria-label={`${ru.admin.nodes.markCorrect} ${rowIndex + 1}`}
                                   />
                                   {ru.admin.nodes.correct}
                                 </label>
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-sm"
-                                  onClick={() => setAnswerRows(index, key, rows.filter((_, position) => position !== rowIndex))}
-                                  aria-label={`${ru.admin.nodes.removeAnswer} ${rowIndex + 1}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
+                                <div className="mt-1 flex shrink-0 items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm px-1.5"
+                                    disabled={rowIndex === 0}
+                                    onClick={() =>
+                                      updateQuizDraft(index, (current) =>
+                                        stepDraftRow(current, row.id, -1),
+                                      )
+                                    }
+                                    aria-label={`${ru.admin.nodes.moveUp} ${rowIndex + 1}`}
+                                  >
+                                    <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm px-1.5"
+                                    disabled={rowIndex === draft.rows.length - 1}
+                                    onClick={() =>
+                                      updateQuizDraft(index, (current) =>
+                                        stepDraftRow(current, row.id, 1),
+                                      )
+                                    }
+                                    aria-label={`${ru.admin.nodes.moveDown} ${rowIndex + 1}`}
+                                  >
+                                    <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm px-1.5"
+                                    onClick={() =>
+                                      updateQuizDraft(index, (current) =>
+                                        duplicateDraftRow(current, row.id, nextQuizId('r')),
+                                      )
+                                    }
+                                    aria-label={`${ru.admin.nodes.duplicateAnswer} ${rowIndex + 1}`}
+                                  >
+                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm px-1.5"
+                                    onClick={() =>
+                                      updateQuizDraft(index, (current) =>
+                                        removeDraftRow(current, row.id),
+                                      )
+                                    }
+                                    aria-label={`${ru.admin.nodes.removeAnswer} ${rowIndex + 1}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
                               </div>
-                            ))}
-                          </div>
-                          <button type="button" className="btn btn-sm mt-2" onClick={() => setAnswerRows(index, key, [...rows, ''])}>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={draft.rows.length >= maxRows}
+                            onClick={() =>
+                              updateQuizDraft(index, (current) =>
+                                addDraftRow(current, nextQuizId('r')),
+                              )
+                            }
+                          >
                             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                             {ru.admin.nodes.addAnswer}
                           </button>
                         </div>
-                      );
-                    })()}
+                      </div>
 
-                    <div className="mt-2 field">
-                      <label className="label" htmlFor={`quiz-h-${index}`}>{ru.admin.nodes.quizHint}</label>
-                      <input
-                        id={`quiz-h-${index}`}
-                        className="input"
-                        value={question.hint ?? ''}
-                        onChange={(event) => updateQuestion(index, { hint: event.target.value })}
-                      />
+                      <div className="mt-2 field">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="label" htmlFor={`quiz-h-${index}`}>
+                            {ru.admin.nodes.quizHint}
+                          </label>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              hintOver ? 'text-bad' : 'text-faint'
+                            }`}
+                          >
+                            {draft.hint.length}/{QUIZ_HINT_MAX}
+                          </span>
+                        </div>
+                        <AutoTextarea
+                          id={`quiz-h-${index}`}
+                          className={`input py-2 ${hintOver ? 'border-bad/50' : ''}`}
+                          value={draft.hint}
+                          onChange={(event) =>
+                            updateQuizDraft(index, (current) => ({
+                              ...current,
+                              hint: event.target.value,
+                            }))
+                          }
+                          maxHeight={120}
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </AdminPanel>
 
           <AdminPanel>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending} onClick={saveChanges}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending || Boolean(limitIssue)} onClick={saveChanges}>
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.saveChanges}
               </button>
-              <button type="button" className="btn btn-sm" disabled={save.isPending} onClick={saveDraft}>
+              <button type="button" className="btn btn-sm" disabled={save.isPending || Boolean(limitIssue)} onClick={saveDraft}>
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.saveDraft}
               </button>
-              <button type="button" className="btn btn-sm" disabled={save.isPending} onClick={publish}>
+              <button type="button" className="btn btn-sm" disabled={save.isPending || Boolean(limitIssue)} onClick={publish}>
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.publish}
               </button>
