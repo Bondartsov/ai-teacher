@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+
+/**
+ * Тест навигационного guard'а админки (волна 1).
+ *
+ * Декларативный роутер не умеет `unstable_useBlocker`, поэтому клики по
+ * ссылкам `AdminShell` спрашивают подтверждение через `dirtyGuard`. Тест
+ * проверяет оба исхода: отмена оставляет на месте, согласие — переводит.
+ */
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as api from '@/lib/api';
+import { useAppStore } from '@/store/useAppStore';
+import { AdminShell } from './AdminShell';
+import { setDirty } from './dirtyGuard';
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>();
+  return {
+    ...actual,
+    getTreeFull: vi.fn(),
+    adminVerify: vi.fn(),
+  };
+});
+
+const TREE = { branches: [], nodes: [], achievements: [] };
+
+beforeEach(() => {
+  useAppStore.setState({ adminToken: 'test-token', toasts: [] });
+  vi.mocked(api.getTreeFull).mockResolvedValue(TREE);
+  setDirty(false);
+});
+
+afterEach(() => {
+  cleanup();
+  setDirty(false);
+  vi.restoreAllMocks();
+});
+
+function renderShell() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/admin']}>
+        <Routes>
+          <Route path="/admin" element={<AdminShell />}>
+            <Route index element={<p>дашборд</p>} />
+            <Route path="nodes" element={<p>страница узлов</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('AdminShell', () => {
+  it('спрашивает подтверждение при уходе с несохранёнными изменениями', async () => {
+    renderShell();
+    await screen.findByText('дашборд');
+
+    setDirty(true);
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const nodesLink = screen.getAllByRole('link', { name: 'Узлы' })[0]!;
+
+    fireEvent.click(nodesLink);
+    expect(confirmSpy).toHaveBeenCalledWith('Есть несохранённые изменения. Уйти со страницы без сохранения?');
+    expect(screen.getByText('дашборд')).toBeTruthy();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(nodesLink);
+    await screen.findByText('страница узлов');
+  });
+});

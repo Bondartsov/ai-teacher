@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -19,6 +19,7 @@ import { ru } from '@/locales/ru';
 import { adminVerify, errorMessage, getTreeFull, isApiError } from '@/lib/api';
 import { useAppStore } from '@/store/useAppStore';
 import { ToastHost } from '@/components/ToastHost';
+import { confirmLeaveDirty } from './dirtyGuard';
 import { ADMIN_KEYS } from './hooks';
 
 const NAV = [
@@ -167,11 +168,17 @@ export function AdminShell() {
   }, [verify.error, logoutAdmin]);
 
   const handleLogout = () => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) return;
     logoutAdmin();
     queryClient.removeQueries({ queryKey: ['admin'] });
     queryClient.removeQueries({ queryKey: ['tree', 'full'] });
     setAuthError(null);
     navigate('/admin', { replace: true });
+  };
+
+  /** Декларативный роутер: клики по внутренним ссылкам спрашиваем вручную. */
+  const guardLeave = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
   };
 
   if (!adminToken) {
@@ -187,7 +194,7 @@ export function AdminShell() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-[color:var(--line)] bg-ink-950/85 backdrop-blur-xl">
         <div className="shell flex flex-wrap items-center gap-3 py-3">
-          <Link to="/admin" className="flex items-center gap-2.5">
+          <Link to="/admin" className="flex items-center gap-2.5" onClick={guardLeave}>
             <span className="relative grid h-8 w-8 place-items-center">
               <span className="absolute inset-0 rounded-full border border-brass/40" />
               <span className="h-2 w-2 rounded-full bg-brass" />
@@ -203,7 +210,7 @@ export function AdminShell() {
             {ru.admin.loggedIn}
           </span>
 
-          <Link to="/" className="btn btn-ghost btn-sm">
+          <Link to="/" className="btn btn-ghost btn-sm" onClick={guardLeave}>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {ru.nav.tree}
           </Link>
@@ -221,6 +228,7 @@ export function AdminShell() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                onClick={guardLeave}
                 className={({ isActive }) =>
                   `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
                     isActive ? 'bg-brass/10 text-brass' : 'text-muted hover:text-parchment'
@@ -245,6 +253,7 @@ export function AdminShell() {
                   key={item.to}
                   to={item.to}
                   end={item.end}
+                  onClick={guardLeave}
                   className={({ isActive }) =>
                     `flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
                       isActive

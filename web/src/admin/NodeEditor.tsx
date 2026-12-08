@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Link, useBeforeUnload, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import MDEditor from '@uiw/react-md-editor';
 import {
@@ -7,6 +7,7 @@ import {
   Check,
   Eye,
   Plus,
+  RotateCcw,
   Save,
   Send,
   Trash2,
@@ -24,9 +25,21 @@ import { Markdown } from '@/components/Markdown';
 import type { NodeDetail, NodeInput, NodeStatus, Quiz } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
+import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { ADMIN_KEYS, useAdminBranches, useAdminNodes } from './hooks';
+import {
+  clearNodeDraft,
+  formatDraftTime,
+  isDraftNewer,
+  readNodeDraft,
+  sameNodeInput,
+  writeNodeDraft,
+  type NodeDraft,
+} from './nodeDraft';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const NEW_NODE_KEY = '__new__';
+const DRAFT_DEBOUNCE_MS = 600;
 
 /** Показываем конкретные поля, которые сервер отверг (например quiz.0.answer). */
 function validationIssues(error: unknown): string[] {
@@ -100,43 +113,104 @@ function newQuestion(): Quiz {
 
 /** Редактор узла: метаданные, markdown, квиз и превью читателя. */
 export function NodeEditor() {
-  const { id } = useParams<{ id: string }>();
-  const isNew = !id || id === 'new';
+  const { id: routeId } = useParams<{ id: string }>();
+  const routeIsNew = !routeId || routeId === 'new';
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const isNew = routeIsNew && !createdId;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pushToast = useAppStore((state) => state.pushToast);
   const nodes = useAdminNodes();
   const branches = useAdminBranches();
-  const [form, setForm] = useState<NodeInput>(emptyNode());
+  const [form, setForm] = useState<NodeInput>(emptyNode);
+  const [initial, setInitial] = useState<NodeInput>(emptyNode);
   const [tab, setTab] = useState<Tab>('theory');
   const [error, setError] = useState<string | null>(null);
+  const [storedDraft, setStoredDraft] = useState<NodeDraft | null>(null);
+  const syncedKeyRef = useRef<string | null>(null);
 
   const existing = useMemo(
-    () => (isNew ? null : (nodes.data ?? []).find((node) => node.id === id) ?? null),
-    [nodes.data, id, isNew],
+    () => (routeIsNew ? null : (nodes.data ?? []).find((node) => node.id === routeId) ?? null),
+    [nodes.data, routeId, routeIsNew],
   );
 
+  const editingId = existing?.id ?? createdId ?? (routeIsNew ? null : routeId);
+
+  // Форма синхронизируется только при первом показе узла (смена id) или после
+  // сохранения; рефетч списка сам по себе ввод не перезаписывает.
   useEffect(() => {
-    if (existing) setForm(toInput(existing));
-    else if (isNew && branches.data?.length) {
-      setForm({ ...emptyNode(), branchId: branches.data[0]!.id });
+    if (!routeIsNew) {
+      if (!existing || syncedKeyRef.current === existing.id) return;
+      const next = toInput(existing);
+      setForm(next);
+      setInitial(next);
+      setError(null);
+      syncedKeyRef.current = existing.id;
+      const draft = readNodeDraft(existing.id);
+      if (draft && isDraftNewer(draft, existing.updatedAt) && !sameNodeInput(draft.data, next)) {
+        setStoredDraft(draft);
+      } else {
+        if (draft) clearNodeDraft(existing.id);
+        setStoredDraft(null);
+      }
+      return;
     }
-  }, [existing, isNew, branches.data]);
+    // Новый узел: пустая форма по умолчанию; после создания форму не сбрасываем.
+    if (createdId || syncedKeyRef.current === NEW_NODE_KEY) return;
+    if (!branches.data?.length) return;
+    const blank = { ...emptyNode(), branchId: branches.data[0]!.id };
+    setForm(blank);
+    setInitial(blank);
+    syncedKeyRef.current = NEW_NODE_KEY;
+  }, [existing, routeIsNew, createdId, branches.data]);
+
+  const dirty = useMemo(() => !sameNodeInput(form, initial), [form, initial]);
+
+  // Глобальный флаг для навигации админки; при размонтировании снимаем.
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty]);
+
+  // Перезагрузка/закрытие вкладки: без этого SPA-навигация не спасает.
+  const handleBeforeUnload = useCallback(
+    (event: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    },
+    [dirty],
+  );
+  useBeforeUnload(handleBeforeUnload);
+
+  // Q2: черновик формы в sessionStorage, debounce ~600 мс. Только для узлов с id:
+  // у нового узла ключ появляется после создания.
+  useEffect(() => {
+    if (!dirty || !editingId) return;
+    const timer = window.setTimeout(() => writeNodeDraft(editingId, form), DRAFT_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [form, dirty, editingId]);
+
+  const guardLeave = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
+  };
 
   const set = <K extends keyof NodeInput>(key: K, value: NodeInput[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
+    // Правка делает найденный черновик неактуальным: баннер — про прошлую сессию.
+    setStoredDraft(null);
     setError(null);
   };
 
   const save = useMutation({
     mutationFn: (input: NodeInput) =>
-      isNew ? adminCreateNode(input) : adminUpdateNode(existing?.id ?? (id as string), input),
+      editingId ? adminUpdateNode(editingId, input) : adminCreateNode(input),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: ADMIN_KEYS.nodes });
       const previous = queryClient.getQueryData<NodeDetail[]>(ADMIN_KEYS.nodes);
       const optimistic: NodeDetail = {
         ...input,
-        id: input.id ?? existing?.id ?? `temp-${Date.now()}`,
+        id: input.id ?? editingId ?? `temp-${Date.now()}`,
         sortOrder: existing?.sortOrder ?? 0,
         summary: input.summary,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
@@ -161,11 +235,19 @@ export function NodeEditor() {
         tone: 'error',
       });
     },
-    onSuccess: () => {
-      pushToast({ title: ru.toasts.adminSaved, tone: 'success' });
+    onSuccess: (saved) => {
+      // Остаёмся на странице редактирования: форма и снимок = ответ сервера.
+      const savedInput = toInput(saved);
+      setForm(savedInput);
+      setInitial(savedInput);
+      setStoredDraft(null);
+      syncedKeyRef.current = saved.id;
+      if (isNew) setCreatedId(saved.id);
+      clearNodeDraft(saved.id);
+      setDirty(false);
+      pushToast({ title: ru.common.saved, tone: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
       void queryClient.invalidateQueries({ queryKey: ['tree'] });
-      navigate('/admin/nodes');
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.nodes });
@@ -173,7 +255,7 @@ export function NodeEditor() {
   });
 
   const remove = useMutation({
-    mutationFn: () => adminDeleteNode(existing?.id ?? (id as string)),
+    mutationFn: () => adminDeleteNode(editingId ?? ''),
     onSuccess: () => {
       pushToast({ title: ru.toasts.adminDeleted, tone: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
@@ -200,10 +282,45 @@ export function NodeEditor() {
       setError(ru.common.required);
       return;
     }
-    save.mutate({ ...form, title, id: isNew ? nodeId : existing?.id, status });
+    save.mutate({ ...form, title, id: isNew ? nodeId : editingId ?? nodeId, status });
+  };
+
+  /** «Сохранить изменения»: текст сохраняется, текущий статус формы не меняется. */
+  const saveChanges = () => submit(form.status);
+
+  /** «Опубликовать»: явная публикация, подтверждение остаётся. */
+  const publish = () => {
+    if (window.confirm(ru.admin.nodes.publishConfirm)) submit('published');
+  };
+
+  /** «Сохранить черновик»: уже опубликованный узел сначала спрашивает о скрытии из выдачи. */
+  const saveDraft = () => {
+    if (initial.status === 'published' && !window.confirm(ru.admin.nodes.unpublishConfirm)) return;
+    submit('draft');
+  };
+
+  /** «Откатить изменения»: явная синхронизация формы со снимком. */
+  const rollback = () => {
+    setForm(initial);
+    setError(null);
+    setStoredDraft(null);
+    if (editingId) clearNodeDraft(editingId);
+  };
+
+  const restoreDraft = () => {
+    if (!storedDraft) return;
+    setForm(storedDraft.data);
+    setStoredDraft(null);
+    setError(null);
+  };
+
+  const discardDraft = () => {
+    if (editingId) clearNodeDraft(editingId);
+    setStoredDraft(null);
   };
 
   const updateQuestion = (index: number, patch: Partial<Quiz>) => {
+    setStoredDraft(null);
     setForm((current) => ({
       ...current,
       quiz: current.quiz.map((question, position) => (position === index ? { ...question, ...patch } : question)),
@@ -212,6 +329,7 @@ export function NodeEditor() {
 
   /** Список вариантов/пунктов: ответы хранятся индексами, поэтому при правке списка пересчитываем индексы. */
   const setAnswerRows = (index: number, key: 'options' | 'items', rows: string[]) => {
+    setStoredDraft(null);
     setForm((current) => ({
       ...current,
       quiz: current.quiz.map((question, position) => {
@@ -230,6 +348,7 @@ export function NodeEditor() {
   };
 
   const toggleAnswer = (index: number, optionIndex: number) => {
+    setStoredDraft(null);
     setForm((current) => ({
       ...current,
       quiz: current.quiz.map((question, position) => {
@@ -246,15 +365,15 @@ export function NodeEditor() {
     }));
   };
 
-  if (!isNew && nodes.isLoading) return <AdminLoading />;
-  if (!isNew && nodes.isError) return <AdminError error={nodes.error} onRetry={() => void nodes.refetch()} />;
-  if (!isNew && !existing && !nodes.isLoading) {
+  if (!routeIsNew && !existing && nodes.isLoading) return <AdminLoading />;
+  if (!routeIsNew && nodes.isError) return <AdminError error={nodes.error} onRetry={() => void nodes.refetch()} />;
+  if (!routeIsNew && !existing && !nodes.isLoading) {
     return (
       <div>
         <AdminPageHeader title={ru.admin.nodes.edit} />
         <AdminPanel>
           <p className="text-sm text-muted">{ru.errors.notFound}</p>
-          <Link to="/admin/nodes" className="btn btn-sm mt-4">{ru.common.back}</Link>
+          <Link to="/admin/nodes" className="btn btn-sm mt-4" onClick={guardLeave}>{ru.common.back}</Link>
         </AdminPanel>
       </div>
     );
@@ -267,7 +386,7 @@ export function NodeEditor() {
         lead={ru.admin.nodes.lead}
         actions={
           <>
-            <Link to="/admin/nodes" className="btn btn-ghost btn-sm">
+            <Link to="/admin/nodes" className="btn btn-ghost btn-sm" onClick={guardLeave}>
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               {ru.common.back}
             </Link>
@@ -291,6 +410,21 @@ export function NodeEditor() {
         <p className="mb-4 rounded-xl border border-bad/30 bg-bad/8 px-4 py-2.5 text-xs text-bad" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {storedDraft ? (
+        <div
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/30 bg-warn/8 px-4 py-2.5 text-xs text-warn"
+          role="status"
+        >
+          <p className="min-w-0 flex-1">{ru.admin.nodes.draftFound(formatDraftTime(storedDraft.savedAt))}</p>
+          <button type="button" className="btn btn-sm border-warn/30 text-warn" onClick={restoreDraft}>
+            {ru.admin.nodes.draftRestore}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={discardDraft}>
+            {ru.admin.nodes.draftDiscard}
+          </button>
+        </div>
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -567,24 +701,26 @@ export function NodeEditor() {
 
           <AdminPanel>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending} onClick={() => submit(form.status)}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending} onClick={saveChanges}>
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.saveChanges}
               </button>
-              <button type="button" className="btn btn-sm" disabled={save.isPending} onClick={() => submit('draft')}>
+              <button type="button" className="btn btn-sm" disabled={save.isPending} onClick={saveDraft}>
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.saveDraft}
               </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={save.isPending}
-                onClick={() => {
-                  if (window.confirm(ru.admin.nodes.publishConfirm)) submit('published');
-                }}
-              >
+              <button type="button" className="btn btn-sm" disabled={save.isPending} onClick={publish}>
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.admin.nodes.publish}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!dirty || save.isPending}
+                onClick={rollback}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                {ru.admin.nodes.rollback}
               </button>
               <button
                 type="button"
