@@ -47,6 +47,8 @@ vi.mock('@uiw/react-md-editor', () => ({
       onChange={(event) => onChange?.(event.target.value)}
     />
   ),
+  divider: { name: 'divider' },
+  fullscreen: { name: 'fullscreen' },
 }));
 
 const BRANCH: Branch = {
@@ -395,5 +397,22 @@ describe('NodeEditor', () => {
     fireEvent.click(saveButton);
     expect(vi.mocked(api.adminUpdateNode)).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('длиннее 1000 символов');
+  });
+
+  it('вкладка превью использует общий Markdown, а не встроенное превью MDEditor', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([makeNode()]);
+    const { container } = renderEditor();
+    await screen.findByDisplayValue('Серверный заголовок');
+
+    // В режиме редактирования виден только MDEditor (в тесте — textarea).
+    expect(screen.getByLabelText('markdown-editor')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Превью' }));
+
+    // Встроенный редактор/превью убран, остаётся общий .md-body.
+    expect(screen.queryByLabelText('markdown-editor')).toBeNull();
+    const preview = container.querySelector('.md-body');
+    expect(preview).not.toBeNull();
+    expect(preview?.querySelector('h1')?.textContent).toBe('Теория');
   });
 });

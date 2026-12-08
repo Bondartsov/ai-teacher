@@ -87,4 +87,24 @@ describe('Markdown', () => {
     expect(container.innerHTML.toLowerCase()).not.toContain('<img');
     expect(container.innerHTML.toLowerCase()).not.toContain('onerror');
   });
+
+  it('inline-режим рендерит markdown в span и сохраняет санитизацию', () => {
+    const { container } = render(
+      <Markdown
+        inline
+        source={'**жирный** [ссылка](https://example.com) <script>window.__xss = true;</script>'}
+      />,
+    );
+
+    const root = container.querySelector('span.md-body--inline');
+    expect(root).not.toBeNull();
+    expect(container.querySelector('div')).toBeNull();
+    expect(container.querySelector('p')).toBeNull();
+
+    expect(root?.querySelector('strong')?.textContent).toBe('жирный');
+    expect(root?.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
+
+    expect(container.querySelector('script')).toBeNull();
+    expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
+  });
 });

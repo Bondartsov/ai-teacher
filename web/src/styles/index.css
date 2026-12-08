@@ -786,6 +786,46 @@
   }
 }
 
+/* ── Inline markdown квиза ────────────────────────────────────────
+   Вопрос, варианты и подсказка — короткие тексты внутри legend/label.
+   Снимаем блоковые отступы и размеры, чтобы markdown не ломал вёрстку
+   и наследовал оформление контейнера. */
+.md-body--inline {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.md-body--inline > * + * {
+  margin-top: 0;
+}
+
+.md-body--inline p {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.md-body--inline p + p::before {
+  content: ' ';
+}
+
+.md-body--inline strong {
+  color: inherit;
+  font-weight: 600;
+}
+
+.md-body--inline em {
+  color: inherit;
+}
+
+.md-body--inline code {
+  font-size: 0.9em;
+  padding: 0 0.3em;
+}
+
 /* ── Админка «Узлы»: переупорядочивание ──────────────────────────
    Цвета — только токены обеих тем (dark/light); собственные hex не нужны. */
 

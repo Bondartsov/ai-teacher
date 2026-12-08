@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Link, useBeforeUnload, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import MDEditor from '@uiw/react-md-editor';
+import MDEditor, { divider, fullscreen } from '@uiw/react-md-editor';
 import {
   ArrowDown,
   ArrowLeft,
@@ -139,6 +139,14 @@ function toInput(node: NodeDetail): NodeInput {
 }
 
 type Tab = 'theory' | 'practice' | 'resources' | 'preview';
+
+/**
+ * Тулбар MDEditor без встроенного превью: служебные команды тулбара умеют
+ * переключать внутренний рендерер @uiw, отличный от приложного. Единственное
+ * превью — вкладка с `<Markdown>`, поэтому оставляем только разделитель и
+ * полноэкранный режим.
+ */
+const MD_EXTRA_COMMANDS = [divider, fullscreen];
 
 let quizSeq = 0;
 
@@ -700,26 +708,32 @@ export function NodeEditor() {
               ))}
             </div>
 
-            <div className="mt-4" data-color-mode="dark">
+            <div className="mt-4">
               {tab === 'preview' ? (
-                <div className="max-h-[560px] overflow-y-auto pr-2">
+                // Превью — только общий `<Markdown>`: тот же рендерер и санитизация,
+                // что на публичной странице (без max-height и тёмной темы редактора).
+                <div className="space-y-4">
                   <Markdown source={form.contentMd} emptyText={ru.admin.nodes.quizEmpty} />
                   <Markdown source={form.practiceMd} />
                   <Markdown source={form.resourcesMd} />
                   <p className="mt-3 text-[11px] text-faint">{ru.admin.nodes.previewNote}</p>
                 </div>
               ) : (
-                <MDEditor
-                  value={tab === 'theory' ? form.contentMd : tab === 'practice' ? form.practiceMd : form.resourcesMd}
-                  onChange={(value) => {
-                    const next = value ?? '';
-                    if (tab === 'theory') set('contentMd', next);
-                    else if (tab === 'practice') set('practiceMd', next);
-                    else set('resourcesMd', next);
-                  }}
-                  height={480}
-                  preview="edit"
-                />
+                <div data-color-mode="dark">
+                  <MDEditor
+                    value={tab === 'theory' ? form.contentMd : tab === 'practice' ? form.practiceMd : form.resourcesMd}
+                    onChange={(value) => {
+                      const next = value ?? '';
+                      if (tab === 'theory') set('contentMd', next);
+                      else if (tab === 'practice') set('practiceMd', next);
+                      else set('resourcesMd', next);
+                    }}
+                    height={480}
+                    // 'edit' — только редактор; встроенное превью @uiw не рендерится.
+                    preview="edit"
+                    extraCommands={MD_EXTRA_COMMANDS}
+                  />
+                </div>
               )}
               {tab === 'practice' ? (
                 <p className="mt-2 text-[11px] leading-4 text-faint">

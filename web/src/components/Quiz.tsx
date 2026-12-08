@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Lightbulb, ShieldCheck, X } from 'lucide-react';
 import { ru } from '@/locales/ru';
+import { Markdown } from '@/components/Markdown';
 import {
   QUIZ_COOLDOWN_SECONDS,
   clearCooldown,
@@ -176,9 +177,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
                         ? ru.quiz.multiHint
                         : ru.quiz.checklistHint}
                   </span>
-                  <span className="quiz-q" style={{ display: 'block', marginTop: 6 }}>
-                    {question.q}
-                  </span>
+                  <Markdown inline className="quiz-q" source={question.q} />
                 </legend>
 
                 <div className="quiz-options" role={isMulti ? 'group' : 'radiogroup'}>
@@ -216,7 +215,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
                             else setSingle(index, optionIndex);
                           }}
                         />
-                        <span>{option}</span>
+                        <Markdown inline source={option} />
                       </label>
                     );
                   })}
@@ -236,9 +235,9 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
                       {hints.has(index) ? ru.quiz.hideHint : ru.quiz.showHint}
                     </button>
                     {hints.has(index) ? (
-                      <p id={hintId} className="quiz-hint">
-                        {question.hint}
-                      </p>
+                      <div id={hintId} className="quiz-hint">
+                        <Markdown inline source={question.hint} />
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
