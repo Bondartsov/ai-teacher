@@ -13,8 +13,10 @@ export function useTree() {
   return useQuery<TreeResponse>({
     queryKey: treeQueryKey(full),
     queryFn: ({ signal }) => (full ? getTreeFull(signal) : getTree(signal)),
-    staleTime: 60_000,
+    // Q7: короткий staleTime + проверка при возврате во вкладку — правки
+    // приходят без SSE; полный контент при этом защищён ETag/304.
+    staleTime: 10_000,
     retry: 1,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
 }

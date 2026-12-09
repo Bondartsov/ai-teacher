@@ -26,6 +26,9 @@ export const ADMIN_KEYS = {
   progress: ['admin', 'progress'] as const,
 };
 
+/** Без запроса используем базовый ключ: оптимистичные записи остаются совместимыми. */
+export const adminNodesKey = (q = '') => (q.trim() ? [...ADMIN_KEYS.nodes, { q: q.trim() }] : ADMIN_KEYS.nodes);
+
 export function useAdminBranches() {
   const token = useAppStore((state) => state.adminToken);
   return useQuery<Branch[]>({
@@ -37,11 +40,11 @@ export function useAdminBranches() {
   });
 }
 
-export function useAdminNodes() {
+export function useAdminNodes(q = '') {
   const token = useAppStore((state) => state.adminToken);
   return useQuery<NodeDetail[]>({
-    queryKey: ADMIN_KEYS.nodes,
-    queryFn: ({ signal }) => adminNodes(signal),
+    queryKey: adminNodesKey(q),
+    queryFn: ({ signal }) => adminNodes(signal, q),
     enabled: token.length > 0,
     staleTime: 30_000,
     retry: false,

@@ -13,6 +13,7 @@ import { BranchesAdmin } from '@/admin/BranchesAdmin';
 import { BranchEditor } from '@/admin/BranchEditor';
 import { NodesAdmin } from '@/admin/NodesAdmin';
 import { NodeEditor } from '@/admin/NodeEditor';
+import { TextsAdmin } from '@/admin/TextsAdmin';
 import { AchievementsAdmin } from '@/admin/AchievementsAdmin';
 import { ValidateAdmin } from '@/admin/ValidateAdmin';
 import { DataAdmin } from '@/admin/DataAdmin';
@@ -55,6 +56,7 @@ export function App() {
               <Route path="branches/:id" element={<BranchEditor />} />
               <Route path="nodes" element={<NodesAdmin />} />
               <Route path="nodes/:id" element={<NodeEditor />} />
+              <Route path="texts" element={<TextsAdmin />} />
               <Route path="achievements" element={<AchievementsAdmin />} />
               <Route path="validate" element={<ValidateAdmin />} />
               <Route path="data" element={<DataAdmin />} />

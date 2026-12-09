@@ -6,6 +6,8 @@ import {
   type Achievement,
   type AchievementInput,
   type AdminProgressRecord,
+  type BatchTextInput,
+  type BatchTextResult,
   type Branch,
   type BranchInput,
   type ImportResult,
@@ -98,6 +100,12 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   admin?: boolean;
+  /** Дополнительные заголовки (например, If-None-Match). */
+  headers?: Record<string, string>;
+  /** Получить заголовки ответа до разбора тела (ETag). */
+  onHeaders?: (headers: Headers) => void;
+  /** 304 вернуть как значение, а не как ошибку. */
+  notModifiedAsValue?: boolean;
   /** Только для первичной проверки токена: не пишем в sessionStorage до успеха. */
   tokenOverride?: string;
   signal?: AbortSignal;
@@ -132,7 +140,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     else options.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.admin) headers['X-Admin-Token'] = options.tokenOverride?.trim() || requireAdminToken();
 
@@ -145,6 +153,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       credentials: 'same-origin',
       cache: 'no-store',
     });
+
+    options.onHeaders?.(response.headers);
+    // 304 — не ошибка: вызывающий сам решит, использовать ли кэш (Q7).
+    if (response.status === 304 && options.notModifiedAsValue) {
+      log('debug', 'api.not_modified', {
+        path,
+        method,
+        durationMs: Math.round(performance.now() - started),
+      });
+      return { notModified: true } as T;
+    }
 
     const requestId = response.headers.get('x-request-id');
     const contentType = response.headers.get('content-type') ?? '';
@@ -462,14 +481,52 @@ export async function adminVerify(token: string, signal?: AbortSignal): Promise<
   );
 }
 
+/** ETag-кэш полного содержимого узла: ключ учитывает админ-токен. */
+interface CachedNode {
+  etag: string;
+  data: NodeDetail;
+}
+
+const nodeCache = new Map<string, CachedNode>();
+
+function nodeCacheKey(id: string): string {
+  return `${readAdminToken() ? 'admin' : 'public'}:${id}`;
+}
+
+/** Инвалидация ETag-кэша после сохранения/перезагрузки узла. */
+export function clearNodeCache(id?: string): void {
+  if (id === undefined) {
+    nodeCache.clear();
+    return;
+  }
+  for (const key of [...nodeCache.keys()]) {
+    if (key === `public:${id}` || key === `admin:${id}`) nodeCache.delete(key);
+  }
+}
+
 export async function getNode(id: string, signal?: AbortSignal): Promise<NodeDetail> {
+  const cacheKey = nodeCacheKey(id);
+  const cached = nodeCache.get(cacheKey);
+  let responseEtag: string | null = null;
   try {
-    return normalizeNodeDetail(
-      await request<unknown>(`/api/node/${encodeURIComponent(id)}`, {
-        signal,
-        admin: Boolean(readAdminToken()),
-      }),
-    );
+    const raw = await request<unknown>(`/api/node/${encodeURIComponent(id)}`, {
+      signal,
+      admin: Boolean(readAdminToken()),
+      headers: cached ? { 'If-None-Match': cached.etag } : undefined,
+      onHeaders: (responseHeaders) => {
+        responseEtag = responseHeaders.get('etag');
+      },
+      notModifiedAsValue: true,
+    });
+
+    if (isRecord(raw) && raw.notModified === true && cached) {
+      return cached.data;
+    }
+
+    const detail = normalizeNodeDetail(raw);
+    if (responseEtag) nodeCache.set(cacheKey, { etag: responseEtag, data: detail });
+    else nodeCache.delete(cacheKey);
+    return detail;
   } catch (error) {
     // Черновик: публичный эндпоинт может ответить 404. Админ видит его из full-дерева.
     if (isApiError(error) && error.status === 404 && readAdminToken()) {
@@ -537,8 +594,10 @@ export async function adminDeleteBranch(id: string): Promise<void> {
   });
 }
 
-export async function adminNodes(signal?: AbortSignal): Promise<NodeDetail[]> {
-  return normalizeCollection<NodeDetail>(await request<unknown>('/api/admin/nodes', { admin: true, signal }), 'nodes');
+export async function adminNodes(signal?: AbortSignal, q = ''): Promise<NodeDetail[]> {
+  const query = q.trim();
+  const path = query ? `/api/admin/nodes?q=${encodeURIComponent(query)}` : '/api/admin/nodes';
+  return normalizeCollection<NodeDetail>(await request<unknown>(path, { admin: true, signal }), 'nodes');
 }
 
 export async function adminCreateNode(input: NodeInput): Promise<NodeDetail> {
@@ -584,6 +643,24 @@ export async function adminPatchNode(
 
 /** Алиас с именем из контракта плана: patchNode(id, patch, expectedVersion). */
 export const patchNode = adminPatchNode;
+
+/**
+ * Массовая правка текстов: сервер применяет всю пачку в одной транзакции.
+ * Лимит — 50 узлов за запрос (решение Q9).
+ */
+export async function adminBatchText(items: BatchTextInput[]): Promise<BatchTextResult> {
+  const raw = await request<unknown>('/api/admin/nodes/batch-text', {
+    method: 'POST',
+    body: { items },
+    admin: true,
+  });
+  const value = isRecord(raw) ? raw : {};
+  return {
+    ok: asBoolean(value.ok, true),
+    count: asNumber(value.count),
+    updated: asArray(value.updated).map((item) => normalizeNodeDetail(item)),
+  };
+}
 
 export async function adminDeleteNode(id: string): Promise<void> {
   await request<unknown>(`/api/admin/nodes/${encodeURIComponent(id)}`, {

@@ -31,6 +31,7 @@ import {
   adminCreateNode,
   adminDeleteNode,
   adminPatchNode,
+  clearNodeCache,
   errorMessage,
   isApiError,
 } from '@/lib/api';
@@ -476,6 +477,10 @@ export function NodeEditor() {
       clearNodeDraft(saved.id);
       setDirty(false);
       pushToast({ title: ru.common.saved, tone: 'success' });
+      // Q7: обновляем и кэш React Query страницы узла, и ETag-кэш api.getNode.
+      clearNodeCache(saved.id);
+      void queryClient.invalidateQueries({ queryKey: ['node', editingId] });
+      void queryClient.invalidateQueries({ queryKey: ['node', saved.id] });
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
       void queryClient.invalidateQueries({ queryKey: ['tree'] });
     },
@@ -571,6 +576,7 @@ export function NodeEditor() {
       }
       const next = toInput(fresh);
       lastSavedRef.current = fresh;
+      clearNodeCache(fresh.id);
       setForm(next);
       setInitial(next);
       setQuizDrafts(draftsFromQuiz(next.quiz, () => nextQuizId('r')));

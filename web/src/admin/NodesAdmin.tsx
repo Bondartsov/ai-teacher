@@ -1,7 +1,7 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, FilePlus2, GripVertical, Search, Trash2, Waypoints } from 'lucide-react';
+import { ArrowDown, ArrowUp, FilePlus2, FileText, GripVertical, Search, Trash2, Waypoints } from 'lucide-react';
 import { ru } from '@/locales/ru';
 import { adminDeleteNode, adminReorderNodes, errorMessage } from '@/lib/api';
 import type { NodeDetail, NodeStatus, ReorderNodesInput } from '@/lib/types';
@@ -26,7 +26,9 @@ function moveId(order: string[], sourceId: string, targetId: string, after: bool
 
 /** Таблица узлов с фильтрами, drag-and-drop и перенумерацией ID. */
 export function NodesAdmin() {
-  const nodes = useAdminNodes();
+  // Фраза уходит на сервер с задержкой, чтобы не бить запросом на каждую букву.
+  const [searchTerm, setSearchTerm] = useState('');
+  const nodes = useAdminNodes(searchTerm);
   const branches = useAdminBranches();
   const queryClient = useQueryClient();
   const pushToast = useAppStore((state) => state.pushToast);
@@ -38,6 +40,11 @@ export function NodesAdmin() {
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchTerm(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   const remove = useMutation({
     mutationFn: (id: string) => adminDeleteNode(id),
@@ -93,10 +100,9 @@ export function NodesAdmin() {
       if (branchFilter && node.branchId !== branchFilter) return false;
       if (statusFilter && node.status !== statusFilter) return false;
       if (onlyEmpty && node.contentMd.trim() !== '') return false;
-      if (query && !`${node.title} ${node.summary ?? ''}`.toLowerCase().includes(query.toLowerCase())) return false;
       return true;
     });
-  }, [nodes.data, branchFilter, statusFilter, onlyEmpty, query]);
+  }, [nodes.data, branchFilter, statusFilter, onlyEmpty]);
 
   // Перетаскивание доступно только для полного списка одной ветви.
   const canReorder =
@@ -182,10 +188,16 @@ export function NodesAdmin() {
         title={ru.admin.nodes.title}
         lead={ru.admin.nodes.lead}
         actions={
-          <Link to="/admin/nodes/new" className="btn btn-primary btn-sm">
-            <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {ru.admin.nodes.create}
-          </Link>
+          <>
+            <Link to="/admin/texts" className="btn btn-sm">
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              {ru.admin.texts.title}
+            </Link>
+            <Link to="/admin/nodes/new" className="btn btn-primary btn-sm">
+              <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {ru.admin.nodes.create}
+            </Link>
+          </>
         }
       />
 

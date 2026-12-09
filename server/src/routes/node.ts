@@ -50,6 +50,20 @@ export function registerNodeRoutes(app: FastifyInstance, ctx: AppContext): void 
       return reply.code(404).send({ error: { code: 'not_found', message: 'Узел не найден' } });
     }
 
+    // ETag привязан к версии записи: версия меняется при каждом сохранении,
+    // поэтому 304 возможен только когда контент действительно не менялся.
+    const etag = `"node-${row.id}-${row.version}"`;
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', 'no-cache');
+
+    const clientEtags = request.headers['if-none-match'];
+    if (
+      typeof clientEtags === 'string' &&
+      clientEtags.split(',').map((value) => value.trim()).includes(etag)
+    ) {
+      return reply.code(304).send();
+    }
+
     return toNodeDetail(row, branch?.status ?? 'published');
   });
 }

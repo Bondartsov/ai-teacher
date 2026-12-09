@@ -33,6 +33,7 @@ import {
 } from '../db';
 import { logInfo, logWarn } from '../logger';
 import { ReorderError, reorderNodes } from '../reorder';
+import { matchesNodeQuery } from './search';
 import { validateGraph, type ValidationReport } from '../validate';
 
 class HttpError extends Error {
@@ -150,13 +151,18 @@ const NodeBody = NodeFields.strict().refine(
 );
 
 /**
+ * Общая форма редактируемых полей узла — используется PATCH и массовым
+ * batch-text. Default'ы из NodeFields здесь не применяются: отсутствующее
+ * поле означает «не менять».
+ */
+const NodePatchFieldsSchema = NodeFields.omit({ id: true }).partial();
+
+/**
  * PATCH: те же поля NodeBody, но все необязательные; `version` — ожидаемая
  * версия для оптимистичной блокировки. `id` меняется только reorder'ом,
  * поэтому в патч не входит. Хотя бы одно поле, кроме version, обязательно.
  */
-const NodePatchBody = NodeFields.omit({ id: true })
-  .partial()
-  .extend({ version: z.number().int().min(1) })
+const NodePatchBody = NodePatchFieldsSchema.extend({ version: z.number().int().min(1) })
   .strict()
   .refine((patch) => Object.keys(patch).some((key) => key !== 'version'), {
     message: 'PATCH: нужно хотя бы одно поле узла',
@@ -170,6 +176,42 @@ const NodePatchBody = NodeFields.omit({ id: true })
       path: ['requires'],
     },
   );
+
+/**
+ * Массовая правка текстов (T5.1): до 50 узлов за запрос (решение Q9).
+ * Поля — подмножество PATCH-схемы, версия обязательна для каждого узла.
+ * Одна транзакция: конфликт любой строки откатывает всю пачку.
+ */
+const BatchTextFieldsSchema = NodePatchFieldsSchema.pick({
+  title: true,
+  summary: true,
+  contentMd: true,
+  practiceMd: true,
+  resourcesMd: true,
+  quiz: true,
+})
+  .strict()
+  .refine((fields) => Object.keys(fields).length > 0, {
+    message: 'Нужно хотя бы одно текстовое поле',
+    path: ['fields'],
+  });
+
+const BatchTextBody = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            id: IdSchema,
+            version: z.number().int().min(1),
+            fields: BatchTextFieldsSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
 
 /** Тело перестановки узлов: только объявленные контрактом поля. */
 const ReorderBody = z
@@ -223,6 +265,9 @@ const ImportBodySchema = z.union([
 ]);
 
 const IdParams = z.object({ id: IdSchema });
+
+/** Админский поиск по всем текстам узла (practice/resources/quiz_json включительно). */
+const AdminNodesQuery = z.object({ q: z.string().max(120).optional() }).strict();
 
 const LogsQuery = z.object({
   level: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).optional(),
@@ -424,7 +469,13 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       });
 
       // ---- Узлы ----
-      scope.get('/nodes', async () => ({ nodes: ctx.store.listNodes().map((row) => toNodeDetail(row)) }));
+      scope.get('/nodes', async (request) => {
+        const { q } = AdminNodesQuery.parse(request.query ?? {});
+        const needle = (q ?? '').trim().toLowerCase();
+        const rows = ctx.store.listNodes();
+        const matched = needle ? rows.filter((row) => matchesNodeQuery(row, needle)) : rows;
+        return { nodes: matched.map((row) => toNodeDetail(row)) };
+      });
 
       scope.post('/nodes', async (request, reply) => {
         const input = NodeBody.parse(request.body);
@@ -436,6 +487,44 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         ctx.store.upsertNode(input);
         logInfo('admin', 'node created', { requestId: request.id, nodeId: input.id });
         return reply.code(201).send(toNodeDetail(assertNodeExists(ctx.store, input.id)));
+      });
+
+      /**
+       * Массовая правка текстов (T5.1). Все элементы пишутся в одной
+       * транзакции: любой конфликт версии/валидации откатывает пачку целиком.
+       */
+      scope.post('/nodes/batch-text', async (request, reply) => {
+        const { items } = BatchTextBody.parse(request.body);
+        assertUniqueIds(
+          items.map((item) => item.id),
+          'узлов в пачке',
+        );
+
+        const updated = ctx.store.runInTransaction(() =>
+          items.map((item) => {
+            const current = ctx.store.getNode(item.id);
+            if (!current) {
+              throw new HttpError(404, 'not_found', `Узел «${item.id}» не найден`);
+            }
+            if (item.version !== current.version) {
+              throw batchConflict(item.id, current);
+            }
+            const merged: NodeInput = { ...toNodeInput(current), ...item.fields };
+            assertPublishable(merged);
+            assertNodeReferences(ctx.store, merged);
+            if (ctx.store.patchNode(merged, item.version) === 0) {
+              throw batchConflict(item.id, assertNodeExists(ctx.store, item.id));
+            }
+            return toNodeDetail(assertNodeExists(ctx.store, item.id));
+          }),
+        );
+
+        logInfo('admin', 'batch text updated', {
+          requestId: request.id,
+          count: updated.length,
+          fields: items.length,
+        });
+        return reply.code(200).send({ ok: true, count: updated.length, updated });
       });
 
       scope.put('/nodes/:id', async (request) => {
@@ -746,6 +835,15 @@ function assertNodeExists(store: Store, id: string): NodeRow {
 /** 409 с актуальной версией/временем: клиент покажет конфликт, но не перезапишет. */
 function versionConflict(row: NodeRow): HttpError {
   return new HttpError(409, 'VERSION_CONFLICT', 'Запись изменена кем-то ещё', {
+    version: row.version,
+    updatedAt: row.updatedAt,
+  });
+}
+
+/** Конфликт в пачке дополнительно помечается id узла. */
+function batchConflict(id: string, row: NodeRow): HttpError {
+  return new HttpError(409, 'VERSION_CONFLICT', `Узел «${id}»: запись изменена кем-то ещё`, {
+    id,
     version: row.version,
     updatedAt: row.updatedAt,
   });

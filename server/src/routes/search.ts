@@ -1,5 +1,7 @@
 /**
- * Поиск по узлам: заголовок, краткое описание и текст контента.
+ * Поиск по узлам: заголовок, описание и ВСЕ текстовые поля, включая весь
+ * сериализованный `quiz_json` (решение Q6). Ложные срабатывания на служебные
+ * ключи JSON (`type`, `answer` и т.п.) приняты владельцем.
  *
  * Ищутся только published/soon (черновики не утекают). Результат — сниппет
  * без markdown-разметки, чтобы его можно было показать в списке.
@@ -8,6 +10,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../app';
+import type { NodeRow } from '../db';
 import { logDebug } from '../logger';
 
 const QuerySchema = z.object({
@@ -33,6 +36,22 @@ function stripMarkdown(markdown: string): string {
     .replace(/[#>*_~|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Эквивалент SQL LIKE '%query%' по всем текстовым колонкам и всему JSON.
+ * Сравнение в JS: встроенный SQLite LIKE регистронезависим только для ASCII,
+ * а поиск должен работать и по кириллице.
+ */
+export function matchesNodeQuery(row: NodeRow, needle: string): boolean {
+  return (
+    row.title.toLowerCase().includes(needle) ||
+    (row.summary ?? '').toLowerCase().includes(needle) ||
+    row.contentMd.toLowerCase().includes(needle) ||
+    row.practiceMd.toLowerCase().includes(needle) ||
+    row.resourcesMd.toLowerCase().includes(needle) ||
+    row.quizJson.toLowerCase().includes(needle)
+  );
 }
 
 function makeSnippet(text: string, query: string): string {
@@ -70,15 +89,22 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
       const scored: Array<{ score: number; result: SearchResult }> = [];
 
       for (const row of rows) {
+        if (!matchesNodeQuery(row, needle)) continue;
+
         const titleMatch = row.title.toLowerCase().includes(needle);
         const summaryMatch = (row.summary ?? '').toLowerCase().includes(needle);
-        const plain = stripMarkdown(row.contentMd);
+        const plain = stripMarkdown(
+          [row.contentMd, row.practiceMd, row.resourcesMd].filter(Boolean).join('\n'),
+        );
+        const quizPlain = stripMarkdown(row.quizJson);
         const contentMatch = plain.toLowerCase().includes(needle);
-        if (!titleMatch && !summaryMatch && !contentMatch) {
-          continue;
-        }
+        const quizMatch = quizPlain.toLowerCase().includes(needle);
         const score = titleMatch ? 0 : summaryMatch ? 1 : 2;
-        const source = contentMatch ? plain : (row.summary ?? row.title);
+        const source = contentMatch
+          ? plain
+          : quizMatch
+            ? quizPlain
+            : (row.summary ?? row.title);
         scored.push({
           score,
           result: {

@@ -225,6 +225,47 @@ describe('rate-limit админ-роутов (F-08)', () => {
   });
 });
 
+describe('ETag страницы узла (T5.3)', () => {
+  beforeEach(() => {
+    store.upsertBranch(makeBranch('br', 'published'));
+    store.upsertNode(makeNode('n1', 'br', 'published'));
+  });
+
+  it('ETag от version, 304 по If-None-Match и новый ETag после PATCH', async () => {
+    const first = await app.inject({ method: 'GET', url: '/api/node/n1' });
+    expect(first.statusCode).toBe(200);
+    const etag = first.headers.etag;
+    expect(etag).toBe('"node-n1-1"');
+    expect(first.headers['cache-control']).toBe('no-cache');
+
+    const notModified = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { 'if-none-match': etag ?? '' },
+    });
+    expect(notModified.statusCode).toBe(304);
+    expect(notModified.body).toBe('');
+    expect(notModified.headers.etag).toBe(etag);
+
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1, title: 'Новый заголовок' },
+    });
+    expect(patched.statusCode).toBe(200);
+
+    const stale = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { 'if-none-match': etag ?? '' },
+    });
+    expect(stale.statusCode).toBe(200);
+    expect(stale.headers.etag).toBe('"node-n1-2"');
+    expect(stale.json().title).toBe('Новый заголовок');
+  });
+});
+
 describe('импорт в режиме replace (F-07)', () => {
   it('удаляет старые алиасы узлов вместе с деревом', async () => {
     store.upsertBranch(makeBranch('br-old', 'published', 1));

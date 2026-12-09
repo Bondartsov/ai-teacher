@@ -104,6 +104,29 @@ export interface NodeInput {
   version?: number;
 }
 
+/** Текстовые поля массовой правки (T5.1); остальные поля не принимаются. */
+export interface BatchTextFields {
+  title?: string;
+  summary?: string | null;
+  contentMd?: string;
+  practiceMd?: string;
+  resourcesMd?: string;
+  quiz?: Quiz[];
+}
+
+/** Одна строка батча: версия обязательна для оптимистичной блокировки. */
+export interface BatchTextInput {
+  id: string;
+  version: number;
+  fields: BatchTextFields;
+}
+
+export interface BatchTextResult {
+  ok: boolean;
+  count: number;
+  updated: NodeDetail[];
+}
+
 export interface AchievementInput {
   id?: string;
   title: string;
