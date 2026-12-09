@@ -522,7 +522,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         logInfo('admin', 'batch text updated', {
           requestId: request.id,
           count: updated.length,
-          fields: items.length,
+          items: items.length,
         });
         return reply.code(200).send({ ok: true, count: updated.length, updated });
       });
