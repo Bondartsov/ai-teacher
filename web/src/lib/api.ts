@@ -14,6 +14,8 @@ import {
   type NodeDetail,
   type NodeInput,
   type NodePatchInput,
+  type NodeRevision,
+  type NodeRevisionReason,
   type ProgressPayload,
   type Quiz,
   type ReorderNodesInput,
@@ -362,6 +364,17 @@ function normalizeNodeDetail(raw: unknown): NodeDetail {
   };
 }
 
+function normalizeRevision(raw: unknown): NodeRevision | null {
+  if (!isRecord(raw) || typeof raw.version !== 'number') return null;
+  return {
+    version: raw.version,
+    snapshot: normalizeNodeDetail(raw.snapshot),
+    changedBy: asString(raw.changedBy, 'admin'),
+    changedAt: asString(raw.changedAt),
+    reason: (typeof raw.reason === 'string' ? raw.reason : null) as NodeRevisionReason | null,
+  };
+}
+
 function normalizeIssues(raw: unknown): ValidateIssue[] {
   const value = unwrap(raw);
   const list = Array.isArray(value) ? value : isRecord(value) ? asArray(value.issues ?? value.errors) : [];
@@ -660,6 +673,31 @@ export async function adminBatchText(items: BatchTextInput[]): Promise<BatchText
     count: asNumber(value.count),
     updated: asArray(value.updated).map((item) => normalizeNodeDetail(item)),
   };
+}
+
+export async function adminRevisions(id: string, signal?: AbortSignal): Promise<NodeRevision[]> {
+  const raw = await request<unknown>(
+    `/api/admin/nodes/${encodeURIComponent(id)}/revisions`,
+    { admin: true, signal },
+  );
+  const list = isRecord(raw) ? asArray(raw.items) : asArray(raw);
+  return list
+    .map((item) => normalizeRevision(item))
+    .filter((item): item is NodeRevision => item !== null);
+}
+
+/** Откат к ревизии: version в теле — ожидаемая версия узла (409 при несовпадении). */
+export async function adminRestoreRevision(
+  id: string,
+  version: number,
+  expectedVersion: number,
+): Promise<NodeDetail> {
+  return normalizeNodeDetail(
+    await request<unknown>(
+      `/api/admin/nodes/${encodeURIComponent(id)}/revisions/${version}/restore`,
+      { method: 'POST', body: { version: expectedVersion }, admin: true },
+    ),
+  );
 }
 
 export async function adminDeleteNode(id: string): Promise<void> {

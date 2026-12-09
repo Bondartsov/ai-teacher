@@ -266,6 +266,13 @@ const ImportBodySchema = z.union([
 
 const IdParams = z.object({ id: IdSchema });
 
+/** Параметры ревизии и тело отката с ожидаемой версией (как в PATCH). */
+const RevisionParams = z.object({
+  id: IdSchema,
+  version: z.coerce.number().int().min(1),
+});
+const RestoreBody = z.object({ version: z.number().int().min(1) }).strict();
+
 /** Админский поиск по всем текстам узла (practice/resources/quiz_json включительно). */
 const AdminNodesQuery = z.object({ q: z.string().max(120).optional() }).strict();
 
@@ -479,14 +486,18 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
 
       scope.post('/nodes', async (request, reply) => {
         const input = NodeBody.parse(request.body);
-        assertPublishable(input);
-        if (ctx.store.getNode(input.id)) {
-          throw new HttpError(409, 'conflict', `Узел «${input.id}» уже существует`);
-        }
-        assertNodeReferences(ctx.store, input);
-        ctx.store.upsertNode(input);
+        // Мутация и её ревизия — одна транзакция (T6.2).
+        const created = ctx.store.runInTransaction(() => {
+          assertPublishable(input);
+          if (ctx.store.getNode(input.id)) {
+            throw new HttpError(409, 'conflict', `Узел «${input.id}» уже существует`);
+          }
+          assertNodeReferences(ctx.store, input);
+          ctx.store.upsertNode(input, undefined, 'create');
+          return toNodeDetail(assertNodeExists(ctx.store, input.id));
+        });
         logInfo('admin', 'node created', { requestId: request.id, nodeId: input.id });
-        return reply.code(201).send(toNodeDetail(assertNodeExists(ctx.store, input.id)));
+        return reply.code(201).send(created);
       });
 
       /**
@@ -512,7 +523,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
             const merged: NodeInput = { ...toNodeInput(current), ...item.fields };
             assertPublishable(merged);
             assertNodeReferences(ctx.store, merged);
-            if (ctx.store.patchNode(merged, item.version) === 0) {
+            if (ctx.store.patchNode(merged, item.version, undefined, 'batch') === 0) {
               throw batchConflict(item.id, assertNodeExists(ctx.store, item.id));
             }
             return toNodeDetail(assertNodeExists(ctx.store, item.id));
@@ -533,9 +544,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         if (input.id !== id) {
           throw new HttpError(400, 'id_mismatch', 'id в теле не совпадает с id в пути');
         }
-        assertPublishable(input);
-        assertNodeReferences(ctx.store, input);
-        ctx.store.upsertNode(input);
+        ctx.store.runInTransaction(() => {
+          assertPublishable(input);
+          assertNodeReferences(ctx.store, input);
+          ctx.store.upsertNode(input, undefined, 'update');
+        });
         logInfo('admin', 'node updated', { requestId: request.id, nodeId: id });
         return toNodeInput(assertNodeExists(ctx.store, id));
       });
@@ -555,10 +568,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
 
         const { version, ...patch } = body;
         const merged: NodeInput = { ...toNodeInput(current), ...patch };
-        assertPublishable(merged);
-        assertNodeReferences(ctx.store, merged);
-
-        const changed = ctx.store.patchNode(merged, version);
+        const changed = ctx.store.runInTransaction(() => {
+          assertPublishable(merged);
+          assertNodeReferences(ctx.store, merged);
+          return ctx.store.patchNode(merged, version, undefined, 'patch');
+        });
         if (changed === 0) {
           // Версию изменили между чтением и записью — отдаём актуальное состояние.
           throw versionConflict(assertNodeExists(ctx.store, id));
@@ -571,6 +585,42 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           fields: Object.keys(patch),
         });
         return toNodeDetail(assertNodeExists(ctx.store, id));
+      });
+
+      // ---- История правок (T6.3) ----
+      scope.get('/nodes/:id/revisions', async (request) => {
+        const { id } = IdParams.parse(request.params);
+        assertNodeExists(ctx.store, id);
+        return { items: ctx.store.listRevisions(id) };
+      });
+
+      scope.post('/nodes/:id/revisions/:version/restore', async (request) => {
+        const { id, version } = RevisionParams.parse(request.params);
+        const { version: expectedVersion } = RestoreBody.parse(request.body ?? {});
+        assertNodeExists(ctx.store, id);
+        if (!ctx.store.getRevision(id, version)) {
+          throw new HttpError(404, 'not_found', `Ревизия ${version} узла «${id}» не найдена`);
+        }
+        const current = assertNodeExists(ctx.store, id);
+        if (expectedVersion !== current.version) {
+          throw versionConflict(current);
+        }
+
+        const changed = ctx.store.runInTransaction(() =>
+          ctx.store.restoreRevision(id, version, expectedVersion),
+        );
+        if (changed === 0) {
+          throw versionConflict(assertNodeExists(ctx.store, id));
+        }
+
+        const saved = assertNodeExists(ctx.store, id);
+        logInfo('admin', 'node revision restored', {
+          requestId: request.id,
+          nodeId: id,
+          version,
+          newVersion: saved.version,
+        });
+        return toNodeDetail(saved);
       });
 
       scope.delete('/nodes/:id', async (request) => {

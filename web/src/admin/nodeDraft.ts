@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/types';
-import type { NodeInput, NodePatchInput, Quiz } from '@/lib/types';
+import type { NodeDetail, NodeInput, NodePatchInput, Quiz } from '@/lib/types';
 
 export interface NodeDraft {
   /** ISO-время записи черновика. */
@@ -119,6 +119,30 @@ export function sameNodeInput(a: NodeInput, b: NodeInput): boolean {
     a.quiz.length === b.quiz.length &&
     a.quiz.every((question, index) => sameQuiz(question, b.quiz[index]!))
   );
+}
+
+/** Полный снимок узла → форма редактирования (для diff ревизий). */
+export function nodeDetailToInput(node: NodeDetail): NodeInput {
+  return {
+    id: node.id,
+    branchId: node.branchId,
+    title: node.title,
+    summary: node.summary ?? '',
+    tier: node.tier,
+    xp: node.xp,
+    requires: [...node.requires],
+    requiredLevel: node.requiredLevel,
+    positionX: node.positionX,
+    positionY: node.positionY,
+    status: node.status as NodeInput['status'],
+    sortOrder: node.sortOrder,
+    achievementId: node.achievementId,
+    contentMd: node.contentMd,
+    practiceMd: node.practiceMd,
+    resourcesMd: node.resourcesMd,
+    quiz: node.quiz.map((question) => ({ ...question })),
+    version: node.version,
+  };
 }
 
 function sameQuizList(a: Quiz[], b: Quiz[]): boolean {

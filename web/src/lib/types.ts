@@ -127,6 +127,17 @@ export interface BatchTextResult {
   updated: NodeDetail[];
 }
 
+export type NodeRevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore';
+
+/** Одна запись истории правок узла (T6.3): полный снимок после мутации. */
+export interface NodeRevision {
+  version: number;
+  snapshot: NodeDetail;
+  changedBy: string;
+  changedAt: string;
+  reason: NodeRevisionReason | null;
+}
+
 export interface AchievementInput {
   id?: string;
   title: string;

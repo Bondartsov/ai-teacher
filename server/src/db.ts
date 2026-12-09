@@ -24,7 +24,7 @@ import { logWarn, type LogEntry } from './logger';
 import { openSqlite, type SqliteDatabase, type SqliteStatement } from './sqlite';
 
 /** Версия схемы. Растёт вместе с миграциями. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Строка ветки из БД (совпадает с контрактом Branch). */
 export type BranchRow = Branch;
@@ -52,6 +52,34 @@ export interface NodeRow {
   version: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Причина ревизии. `changed_by` всегда 'admin' — в историю не попадают
+ * ни токены, ни имена пользователей (без PII).
+ */
+export type RevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore';
+
+/** Retention: не более 50 ревизий на узел (решение Q8). */
+export const MAX_REVISIONS_PER_NODE = 50;
+
+/** Ревизия узла: полный снимок после успешной мутации. */
+export interface NodeRevision {
+  nodeId: string;
+  version: number;
+  snapshot: NodeDetail;
+  changedBy: string;
+  changedAt: string;
+  reason: RevisionReason | null;
+}
+
+interface RevisionRow {
+  nodeId: string;
+  version: number;
+  snapshotJson: string;
+  changedBy: string;
+  changedAt: string;
+  reason: string | null;
 }
 
 /** Вход для создания/обновления ветки. */
@@ -271,6 +299,50 @@ export function toNodeDetail(row: NodeRow, branchStatus: BranchStatus = 'publish
   };
 }
 
+/** Преобразует снимок ревизии; битые данные не должны ронять список истории. */
+function parseRevision(row: RevisionRow): NodeRevision | null {
+  let snapshot: NodeDetail;
+  try {
+    const parsed: unknown = JSON.parse(row.snapshotJson);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    snapshot = parsed as NodeDetail;
+    if (typeof snapshot.id !== 'string' || typeof snapshot.version !== 'number') return null;
+  } catch {
+    return null;
+  }
+  return {
+    nodeId: row.nodeId,
+    version: row.version,
+    snapshot,
+    changedBy: row.changedBy,
+    changedAt: row.changedAt,
+    reason: row.reason as RevisionReason | null,
+  };
+}
+
+/** Снимок → вход полной замены (используется при откате). */
+function nodeInputFromDetail(detail: NodeDetail): NodeInput {
+  return {
+    id: detail.id,
+    branchId: detail.branchId,
+    title: detail.title,
+    summary: detail.summary,
+    contentMd: detail.contentMd,
+    practiceMd: detail.practiceMd,
+    resourcesMd: detail.resourcesMd,
+    tier: detail.tier,
+    xp: detail.xp,
+    requires: [...detail.requires],
+    requiredLevel: detail.requiredLevel,
+    positionX: detail.positionX,
+    positionY: detail.positionY,
+    status: detail.status,
+    sortOrder: detail.sortOrder,
+    achievementId: detail.achievementId,
+    quiz: detail.quiz.map((question) => ({ ...question })),
+  };
+}
+
 /** Фабрика хранилища. */
 export interface Store {
   readonly db: SqliteDatabase;
@@ -284,12 +356,30 @@ export interface Store {
   deleteBranch(id: string): number;
   listNodes(options?: { statuses?: readonly BranchStatus[]; branchId?: string }): NodeRow[];
   getNode(id: string): NodeRow | undefined;
-  upsertNode(input: NodeInput, now?: string): void;
+  upsertNode(input: NodeInput, now?: string, reason?: RevisionReason): void;
   /**
    * Частичное обновление узла с оптимистичной блокировкой.
    * Возвращает число изменённых строк: 0 — версия не совпала.
    */
-  patchNode(input: NodeInput, expectedVersion: number, now?: string): number;
+  patchNode(
+    input: NodeInput,
+    expectedVersion: number,
+    now?: string,
+    reason?: RevisionReason,
+  ): number;
+  /** История правок узла, от самой новой версии к старой. */
+  listRevisions(nodeId: string): NodeRevision[];
+  getRevision(nodeId: string, version: number): NodeRevision | undefined;
+  /**
+   * Откат к снимку: применяет его полной заменой и создаёт НОВУЮ ревизию
+   * reason='restore'. 0 — нет узла/ревизии или версия не совпала.
+   */
+  restoreRevision(
+    nodeId: string,
+    version: number,
+    expectedVersion: number,
+    now?: string,
+  ): number;
   deleteNode(id: string): number;
   /** Прямой алиас старого ID узла: undefined, если алиаса нет. */
   getNodeAlias(oldId: string): string | undefined;
@@ -424,7 +514,33 @@ class SqliteStore implements Store {
       .get<NodeRow>(id);
   }
 
-  upsertNode(input: NodeInput, now = new Date().toISOString()): void {
+  /** Ревизия + retention пишутся в той же транзакции, что и сама мутация. */
+  private recordRevision(detail: NodeDetail, reason: RevisionReason, now: string): void {
+    this.statements
+      .get(
+        `INSERT OR REPLACE INTO node_revisions
+           (node_id, version, snapshot_json, changed_by, changed_at, reason)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        detail.id,
+        detail.version,
+        JSON.stringify(detail),
+        'admin',
+        now,
+        reason,
+      );
+    this.statements
+      .get(
+        `DELETE FROM node_revisions WHERE node_id = ? AND version NOT IN (
+           SELECT version FROM node_revisions WHERE node_id = ? ORDER BY version DESC LIMIT ?
+         )`,
+      )
+      .run(detail.id, detail.id, MAX_REVISIONS_PER_NODE);
+  }
+
+  upsertNode(input: NodeInput, now = new Date().toISOString(), reason?: RevisionReason): void {
+    const existed = Boolean(this.getNode(input.id));
     this.statements
       .get(
         `INSERT INTO nodes (
@@ -473,10 +589,20 @@ class SqliteStore implements Store {
         now,
         now,
       );
+
+    const row = this.getNode(input.id);
+    if (row) {
+      this.recordRevision(toNodeDetail(row), reason ?? (existed ? 'update' : 'create'), now);
+    }
   }
 
-  patchNode(input: NodeInput, expectedVersion: number, now = new Date().toISOString()): number {
-    return this.statements
+  patchNode(
+    input: NodeInput,
+    expectedVersion: number,
+    now = new Date().toISOString(),
+    reason: RevisionReason = 'patch',
+  ): number {
+    const result = this.statements
       .get(
         `UPDATE nodes SET
            branch_id = ?,
@@ -519,7 +645,47 @@ class SqliteStore implements Store {
         now,
         input.id,
         expectedVersion,
-      ).changes;
+      );
+
+    if (result.changes > 0) {
+      const row = this.getNode(input.id);
+      if (row) this.recordRevision(toNodeDetail(row), reason, now);
+    }
+    return result.changes;
+  }
+
+  listRevisions(nodeId: string): NodeRevision[] {
+    return this.statements
+      .get(
+        `SELECT node_id AS nodeId, version, snapshot_json AS snapshotJson,
+                changed_by AS changedBy, changed_at AS changedAt, reason
+         FROM node_revisions WHERE node_id = ? ORDER BY version DESC`,
+      )
+      .all<RevisionRow>(nodeId)
+      .map(parseRevision)
+      .filter((revision): revision is NodeRevision => revision !== null);
+  }
+
+  getRevision(nodeId: string, version: number): NodeRevision | undefined {
+    const row = this.statements
+      .get(
+        `SELECT node_id AS nodeId, version, snapshot_json AS snapshotJson,
+                changed_by AS changedBy, changed_at AS changedAt, reason
+         FROM node_revisions WHERE node_id = ? AND version = ?`,
+      )
+      .get<RevisionRow>(nodeId, version);
+    return row ? parseRevision(row) ?? undefined : undefined;
+  }
+
+  restoreRevision(
+    nodeId: string,
+    version: number,
+    expectedVersion: number,
+    now = new Date().toISOString(),
+  ): number {
+    const revision = this.getRevision(nodeId, version);
+    if (!revision) return 0;
+    return this.patchNode(nodeInputFromDetail(revision.snapshot), expectedVersion, now, 'restore');
   }
 
   deleteNode(id: string): number {

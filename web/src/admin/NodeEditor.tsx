@@ -20,6 +20,7 @@ import {
   Copy,
   Eye,
   GripVertical,
+  History,
   Plus,
   RotateCcw,
   Save,
@@ -48,6 +49,7 @@ import {
 } from '@/lib/types';
 import { Markdown } from '@/components/Markdown';
 import { useAppStore } from '@/store/useAppStore';
+import { RevisionsPanel } from './RevisionsPanel';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
 import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { ADMIN_KEYS, useAdminBranches, useAdminNodes } from './hooks';
@@ -229,6 +231,7 @@ export function NodeEditor() {
   const [initial, setInitial] = useState<NodeInput>(emptyNode);
   const [quizDrafts, setQuizDrafts] = useState<QuizDraft[]>([]);
   const [tab, setTab] = useState<Tab>('theory');
+  const [showRevisions, setShowRevisions] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ version: number; updatedAt: string | null } | null>(null);
   const [storedDraft, setStoredDraft] = useState<NodeDraft | null>(null);
@@ -405,6 +408,29 @@ export function NodeEditor() {
     setRowDrop(null);
   };
 
+  /** Общий обработчик успешного сохранения/отката: форма = ответ сервера. */
+  const applySaved = (saved: NodeDetail) => {
+    lastSavedRef.current = saved;
+    const savedInput = toInput(saved);
+    setForm(savedInput);
+    setInitial(savedInput);
+    setQuizDrafts(draftsFromQuiz(savedInput.quiz, () => nextQuizId('r')));
+    setStoredDraft(null);
+    setConflict(null);
+    setError(null);
+    syncedKeyRef.current = saved.id;
+    if (isNew) setCreatedId(saved.id);
+    clearNodeDraft(saved.id);
+    setDirty(false);
+    pushToast({ title: ru.common.saved, tone: 'success' });
+    // Q7: обновляем и кэш React Query страницы узла, и ETag-кэш api.getNode.
+    clearNodeCache(saved.id);
+    void queryClient.invalidateQueries({ queryKey: ['node', editingId] });
+    void queryClient.invalidateQueries({ queryKey: ['node', saved.id] });
+    void queryClient.invalidateQueries({ queryKey: ['admin'] });
+    void queryClient.invalidateQueries({ queryKey: ['tree'] });
+  };
+
   const save = useMutation({
     mutationFn: async (input: NodeInput) => {
       if (!editingId) return adminCreateNode(input);
@@ -462,28 +488,7 @@ export function NodeEditor() {
         tone: 'error',
       });
     },
-    onSuccess: (saved) => {
-      // Остаёмся на странице редактирования: форма и снимок = ответ сервера.
-      lastSavedRef.current = saved;
-      const savedInput = toInput(saved);
-      setForm(savedInput);
-      setInitial(savedInput);
-      setQuizDrafts(draftsFromQuiz(savedInput.quiz, () => nextQuizId('r')));
-      setStoredDraft(null);
-      setConflict(null);
-      setError(null);
-      syncedKeyRef.current = saved.id;
-      if (isNew) setCreatedId(saved.id);
-      clearNodeDraft(saved.id);
-      setDirty(false);
-      pushToast({ title: ru.common.saved, tone: 'success' });
-      // Q7: обновляем и кэш React Query страницы узла, и ETag-кэш api.getNode.
-      clearNodeCache(saved.id);
-      void queryClient.invalidateQueries({ queryKey: ['node', editingId] });
-      void queryClient.invalidateQueries({ queryKey: ['node', saved.id] });
-      void queryClient.invalidateQueries({ queryKey: ['admin'] });
-      void queryClient.invalidateQueries({ queryKey: ['tree'] });
-    },
+    onSuccess: applySaved,
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.nodes });
     },
@@ -1224,12 +1229,32 @@ export function NodeEditor() {
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                 {ru.common.preview}
               </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!editingId}
+                aria-expanded={showRevisions}
+                onClick={() => setShowRevisions((current) => !current)}
+              >
+                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                {ru.admin.revisions.open}
+              </button>
             </div>
             <p className="mt-3 flex items-center gap-1.5 text-[11px] text-faint">
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
               {ru.admin.nodes.validateBeforePublish}
             </p>
           </AdminPanel>
+
+          {showRevisions && editingId ? (
+            <AdminPanel>
+              <RevisionsPanel
+                nodeId={editingId}
+                expectedVersion={form.version ?? existing?.version ?? 1}
+                onRestored={applySaved}
+              />
+            </AdminPanel>
+          ) : null}
         </div>
       </div>
     </div>

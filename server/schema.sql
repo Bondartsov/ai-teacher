@@ -1,4 +1,4 @@
--- Схема Skill Tree, версия 3.
+-- Схема Skill Tree, версия 4.
 -- Идемпотентна: применяется при каждом старте, данные не теряет.
 -- Миграции старых БД (sort_order, version) выполняет db.ts до применения схемы.
 -- Даты хранятся в ISO (машинный формат), UI показывает ДД.ММ.ГГГГ.
@@ -55,6 +55,21 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE INDEX IF NOT EXISTS idx_nodes_branch ON nodes(branch_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_branch_sort ON nodes(branch_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_nodes_status ON nodes(status);
+
+-- История правок узлов (T6.1): полный снимок после каждой успешной мутации.
+-- CREATE TABLE IF NOT EXISTS — идемпотентная миграция при старте: старые БД
+-- получают таблицу без потери данных. Retention (50 на узел) держит db.ts.
+CREATE TABLE IF NOT EXISTS node_revisions (
+  node_id       TEXT NOT NULL,
+  version       INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  changed_by    TEXT NOT NULL,
+  changed_at    TEXT NOT NULL,
+  reason        TEXT,
+  PRIMARY KEY(node_id, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_node_revisions_node ON node_revisions(node_id, version DESC);
 
 -- Алиасы старых ID узлов: позволяют дочитать stale-прогресс и ссылки после
 -- автопереименования узлов в админке. Цепочки алиасов разрешаются рекурсивно.
