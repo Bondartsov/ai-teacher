@@ -104,7 +104,42 @@ export type NodeDetail = TreeNode & {
   practiceMd: string;
   resourcesMd: string;
   quiz: Quiz[];
+  /**
+   * Версия записи для оптимистичной блокировки: сервер инкрементирует её при
+   * каждом успешном изменении, клиент присылает ожидаемую в PATCH.
+   */
+  version: number;
 };
+
+/** Поля узла, которые можно изменить частично (PATCH); `id` меняется reorder'ом. */
+type NodePatchFields = {
+  branchId: string;
+  title: string;
+  summary: string | null;
+  contentMd: string;
+  practiceMd: string;
+  resourcesMd: string;
+  tier: number;
+  xp: number;
+  requires: string[];
+  requiredLevel: number;
+  positionX: number;
+  positionY: number;
+  status: BranchStatus;
+  sortOrder: number;
+  achievementId: string | null;
+  quiz: Quiz[];
+};
+
+/**
+ * Частичное изменение узла: все поля необязательны, но хотя бы одно должно
+ * быть задано. `id` и `version` сюда не входят — id задан в пути, ожидаемая
+ * версия передаётся отдельным аргументом PATCH.
+ */
+export type NodePatchInput = Partial<NodePatchFields> &
+  {
+    [K in keyof NodePatchFields]: { [P in K]-?: NodePatchFields[P] };
+  }[keyof NodePatchFields];
 
 /** Достижение. `conditionJson` — JSON-строка с условием выдачи. */
 export type Achievement = {

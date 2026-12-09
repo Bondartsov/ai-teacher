@@ -30,7 +30,7 @@ import { ru } from '@/locales/ru';
 import {
   adminCreateNode,
   adminDeleteNode,
-  adminUpdateNode,
+  adminPatchNode,
   errorMessage,
   isApiError,
 } from '@/lib/api';
@@ -51,6 +51,8 @@ import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './
 import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { ADMIN_KEYS, useAdminBranches, useAdminNodes } from './hooks';
 import {
+  changedNodeFieldNames,
+  changedNodeFields,
   clearNodeDraft,
   formatDraftTime,
   isDraftNewer,
@@ -135,6 +137,7 @@ function toInput(node: NodeDetail): NodeInput {
     practiceMd: node.practiceMd,
     resourcesMd: node.resourcesMd,
     quiz: node.quiz.map((question) => ({ ...question })),
+    version: node.version,
   };
 }
 
@@ -226,12 +229,15 @@ export function NodeEditor() {
   const [quizDrafts, setQuizDrafts] = useState<QuizDraft[]>([]);
   const [tab, setTab] = useState<Tab>('theory');
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ version: number; updatedAt: string | null } | null>(null);
   const [storedDraft, setStoredDraft] = useState<NodeDraft | null>(null);
   const [questionDrag, setQuestionDrag] = useState<string | null>(null);
   const [questionDrop, setQuestionDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [rowDrag, setRowDrag] = useState<{ questionId: string; rowId: string } | null>(null);
   const [rowDrop, setRowDrop] = useState<{ questionId: string; rowId: string; after: boolean } | null>(null);
   const syncedKeyRef = useRef<string | null>(null);
+  /** Последний ответ сервера: снимок для no-op сохранения после создания. */
+  const lastSavedRef = useRef<NodeDetail | null>(null);
 
   const existing = useMemo(
     () => (routeIsNew ? null : (nodes.data ?? []).find((node) => node.id === routeId) ?? null),
@@ -399,16 +405,29 @@ export function NodeEditor() {
   };
 
   const save = useMutation({
-    mutationFn: (input: NodeInput) =>
-      editingId ? adminUpdateNode(editingId, input) : adminCreateNode(input),
+    mutationFn: async (input: NodeInput) => {
+      if (!editingId) return adminCreateNode(input);
+      const expectedVersion = input.version ?? initial.version ?? existing?.version ?? 1;
+      // PATCH отправляет только реально изменённые поля: чужие правки в
+      // незатронутых полях не перетираются даже при совпавшей версии.
+      const patch = changedNodeFields(initial, input);
+      if (!patch) {
+        const snapshot = lastSavedRef.current ?? existing;
+        if (snapshot) return snapshot;
+        return adminPatchNode(editingId, { title: input.title }, expectedVersion);
+      }
+      return adminPatchNode(editingId, patch, expectedVersion);
+    },
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: ADMIN_KEYS.nodes });
+      setConflict(null);
       const previous = queryClient.getQueryData<NodeDetail[]>(ADMIN_KEYS.nodes);
       const optimistic: NodeDetail = {
         ...input,
         id: input.id ?? editingId ?? `temp-${Date.now()}`,
         sortOrder: existing?.sortOrder ?? 0,
         summary: input.summary,
+        version: editingId ? (input.version ?? existing?.version ?? 1) + 1 : 1,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         locked: false,
@@ -423,6 +442,17 @@ export function NodeEditor() {
     },
     onError: (mutationError, _input, context) => {
       if (context?.previous) queryClient.setQueryData(ADMIN_KEYS.nodes, context.previous);
+      // 409: запись изменена другим редактором. Никакой автоперезаписи —
+      // показываем версию/время и ждём явного «Перезагрузить».
+      if (isApiError(mutationError) && mutationError.code === 'VERSION_CONFLICT') {
+        const details = isRecord(mutationError.details) ? mutationError.details : {};
+        setConflict({
+          version: typeof details.version === 'number' ? details.version : 0,
+          updatedAt: typeof details.updatedAt === 'string' ? details.updatedAt : null,
+        });
+        setError(null);
+        return;
+      }
       const issues = validationIssues(mutationError);
       setError([errorMessage(mutationError), ...issues].join(' · '));
       pushToast({
@@ -433,11 +463,14 @@ export function NodeEditor() {
     },
     onSuccess: (saved) => {
       // Остаёмся на странице редактирования: форма и снимок = ответ сервера.
+      lastSavedRef.current = saved;
       const savedInput = toInput(saved);
       setForm(savedInput);
       setInitial(savedInput);
       setQuizDrafts(draftsFromQuiz(savedInput.quiz, () => nextQuizId('r')));
       setStoredDraft(null);
+      setConflict(null);
+      setError(null);
       syncedKeyRef.current = saved.id;
       if (isNew) setCreatedId(saved.id);
       clearNodeDraft(saved.id);
@@ -523,6 +556,41 @@ export function NodeEditor() {
     setStoredDraft(null);
   };
 
+  /**
+   * «Перезагрузить» после конфликта версий: только по явному подтверждению,
+   * потому что локальный ввод будет потерян. Автоперезаписи нет.
+   */
+  const reloadAfterConflict = async () => {
+    if (!window.confirm(ru.admin.nodes.conflictReloadConfirm)) return;
+    try {
+      const result = await nodes.refetch();
+      const fresh = (result.data ?? []).find((node) => node.id === editingId);
+      if (!fresh) {
+        setError(ru.errors.notFound);
+        return;
+      }
+      const next = toInput(fresh);
+      lastSavedRef.current = fresh;
+      setForm(next);
+      setInitial(next);
+      setQuizDrafts(draftsFromQuiz(next.quiz, () => nextQuizId('r')));
+      syncedKeyRef.current = fresh.id;
+      setStoredDraft(null);
+      setConflict(null);
+      setError(null);
+      if (editingId) clearNodeDraft(editingId);
+      pushToast({ title: ru.admin.nodes.conflictReloaded, tone: 'success' });
+    } catch (reloadError) {
+      setError(errorMessage(reloadError));
+    }
+  };
+
+  /** Поля, которые пользователь изменил локально и потеряет при перезагрузке. */
+  const conflictFields = useMemo(
+    () => (conflict ? changedNodeFieldNames(initial, form) : []),
+    [conflict, initial, form],
+  );
+
   if (!routeIsNew && !existing && nodes.isLoading) return <AdminLoading />;
   if (!routeIsNew && nodes.isError) return <AdminError error={nodes.error} onRetry={() => void nodes.refetch()} />;
   if (!routeIsNew && !existing && !nodes.isLoading) {
@@ -568,6 +636,34 @@ export function NodeEditor() {
         <p className="mb-4 rounded-xl border border-bad/30 bg-bad/8 px-4 py-2.5 text-xs text-bad" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {conflict ? (
+        <div
+          className="mb-4 rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-xs text-warn"
+          role="alert"
+        >
+          <p className="font-semibold">{ru.admin.nodes.conflictTitle}</p>
+          <p className="mt-1">
+            {ru.admin.nodes.conflictUpdated(
+              conflict.version,
+              conflict.updatedAt ? formatDraftTime(conflict.updatedAt) : '—',
+            )}
+          </p>
+          <p className="mt-1">
+            {conflictFields.length > 0
+              ? ru.admin.nodes.conflictFields(conflictFields.join(', '))
+              : ru.admin.nodes.conflictNoChanges}
+          </p>
+          <button
+            type="button"
+            className="btn btn-sm mt-2 border-warn/30 text-warn"
+            onClick={() => void reloadAfterConflict()}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            {ru.admin.nodes.conflictReload}
+          </button>
+        </div>
       ) : null}
 
       {storedDraft ? (

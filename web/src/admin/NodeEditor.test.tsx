@@ -34,7 +34,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     adminNodes: vi.fn(),
     adminBranches: vi.fn(),
     adminCreateNode: vi.fn(),
-    adminUpdateNode: vi.fn(),
+    adminPatchNode: vi.fn(),
     adminDeleteNode: vi.fn(),
   };
 });
@@ -85,6 +85,7 @@ function makeNode(overrides: Partial<NodeDetail> = {}): NodeDetail {
     practiceMd: '',
     resourcesMd: '',
     quiz: [],
+    version: 1,
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
     ...overrides,
@@ -110,6 +111,7 @@ function inputFrom(node: NodeDetail): NodeInput {
     practiceMd: node.practiceMd,
     resourcesMd: node.resourcesMd,
     quiz: node.quiz.map((question) => ({ ...question })),
+    version: node.version,
   };
 }
 
@@ -140,15 +142,21 @@ beforeEach(() => {
   vi.mocked(api.adminBranches).mockReset();
   vi.mocked(api.adminNodes).mockReset();
   vi.mocked(api.adminCreateNode).mockReset();
-  vi.mocked(api.adminUpdateNode).mockReset();
+  vi.mocked(api.adminPatchNode).mockReset();
   vi.mocked(api.adminDeleteNode).mockReset();
 
   vi.mocked(api.adminBranches).mockResolvedValue([BRANCH]);
   vi.mocked(api.adminCreateNode).mockImplementation(async (input) =>
     makeNode({ ...input, id: input.id ?? 'created-node', updatedAt: new Date().toISOString() }),
   );
-  vi.mocked(api.adminUpdateNode).mockImplementation(async (nodeId, input) =>
-    makeNode({ ...input, id: nodeId, updatedAt: new Date().toISOString() }),
+  vi.mocked(api.adminPatchNode).mockImplementation(async (nodeId, patch, expectedVersion) =>
+    makeNode({
+      status: 'published',
+      ...patch,
+      id: nodeId,
+      version: expectedVersion + 1,
+      updatedAt: new Date().toISOString(),
+    }),
   );
 });
 
@@ -178,7 +186,7 @@ describe('NodeEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
 
-    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(isDirty()).toBe(false));
 
     // Остались на странице редактирования: ввод сохранён, список не открылся,
@@ -260,14 +268,19 @@ describe('NodeEditor', () => {
 
     await waitFor(() => expect(vi.mocked(api.adminCreateNode)).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByDisplayValue('Новый узел')).toBeTruthy());
-    // После создания остаёмся в редакторе и можем обновлять созданный узел.
+    // После создания остаёмся в редакторе и можем обновлять созданный узел
+    // через PATCH с версией из ответа POST.
     expect(screen.queryByText('список узлов')).toBeNull();
 
+    fireEvent.change(screen.getByDisplayValue('Новый узел'), {
+      target: { value: 'Новый узел 2' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
     await waitFor(() =>
-      expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledWith(
+      expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledWith(
         'new-node',
-        expect.objectContaining({ title: 'Новый узел' }),
+        expect.objectContaining({ title: 'Новый узел 2' }),
+        1,
       ),
     );
   });
@@ -278,24 +291,28 @@ describe('NodeEditor', () => {
     renderEditor();
     await screen.findByDisplayValue('Серверный заголовок');
 
-    // «Сохранить изменения» сохраняет текущий статус (published) без подтверждения.
+    // «Сохранить изменения» сохраняет текущий статус (published) без подтверждения;
+    // неизменённый статус в частичный PATCH не включается.
+    fireEvent.change(screen.getByDisplayValue('Серверный заголовок'), {
+      target: { value: 'Заголовок после правки' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
-    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.adminUpdateNode).mock.calls[0]![1].status).toBe('published');
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.adminPatchNode).mock.calls[0]![1].status).toBeUndefined();
     expect(confirmSpy).not.toHaveBeenCalled();
 
-    vi.mocked(api.adminUpdateNode).mockClear();
+    vi.mocked(api.adminPatchNode).mockClear();
 
     // «Сохранить черновик» у published: отказ — мутации нет.
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
     expect(confirmSpy).toHaveBeenCalledWith('Узел станет невидимым читателям. Продолжить?');
-    expect(vi.mocked(api.adminUpdateNode)).not.toHaveBeenCalled();
+    expect(vi.mocked(api.adminPatchNode)).not.toHaveBeenCalled();
 
     // Согласие — статус draft уходит на сервер.
     confirmSpy.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
-    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.adminUpdateNode).mock.calls[0]![1].status).toBe('draft');
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.adminPatchNode).mock.calls[0]![1].status).toBe('draft');
   });
 
   it('смена типа вопроса конвертирует варианты и ответ, не теряя текст', async () => {
@@ -322,8 +339,8 @@ describe('NodeEditor', () => {
     expect(screen.getByDisplayValue('Гамма')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
-    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.adminUpdateNode).mock.calls[0]![1].quiz[0]).toMatchObject({
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.adminPatchNode).mock.calls[0]![1].quiz![0]).toMatchObject({
       type: 'multi',
       options: ['Альфа', 'Бета', 'Гамма'],
       answer: [1],
@@ -369,8 +386,8 @@ describe('NodeEditor', () => {
     expect(order[0]).not.toBe('q1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
-    await waitFor(() => expect(vi.mocked(api.adminUpdateNode)).toHaveBeenCalledTimes(1));
-    const savedQuiz = vi.mocked(api.adminUpdateNode).mock.calls[0]![1].quiz;
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
+    const savedQuiz = vi.mocked(api.adminPatchNode).mock.calls[0]![1].quiz!;
     expect(savedQuiz).toHaveLength(3);
     expect(savedQuiz[0]!.id).toBe(order[0]);
     expect(savedQuiz[1]!.id).toBe(order[1]);
@@ -395,7 +412,7 @@ describe('NodeEditor', () => {
     const saveButton = screen.getByRole('button', { name: 'Сохранить изменения' }) as HTMLButtonElement;
     expect(saveButton.disabled).toBe(true);
     fireEvent.click(saveButton);
-    expect(vi.mocked(api.adminUpdateNode)).not.toHaveBeenCalled();
+    expect(vi.mocked(api.adminPatchNode)).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('длиннее 1000 символов');
   });
 
@@ -414,5 +431,50 @@ describe('NodeEditor', () => {
     const preview = container.querySelector('.md-body');
     expect(preview).not.toBeNull();
     expect(preview?.querySelector('h1')?.textContent).toBe('Теория');
+  });
+
+  it('409 VERSION_CONFLICT: сообщение, время, список полей и перезагрузка только после подтверждения', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([makeNode()]);
+    // Локальные компоненты даты, чтобы формат ДД.ММ.ГГГГ ЧЧ:ММ не зависел от TZ.
+    const changedAt = new Date(2026, 11, 9, 12, 34).toISOString();
+    vi.mocked(api.adminPatchNode).mockRejectedValueOnce(
+      new api.ApiError('Запись изменена кем-то ещё', {
+        status: 409,
+        code: 'VERSION_CONFLICT',
+        details: { version: 5, updatedAt: changedAt },
+      }),
+    );
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderEditor();
+    await screen.findByDisplayValue('Серверный заголовок');
+
+    fireEvent.change(screen.getByDisplayValue('Серверный заголовок'), {
+      target: { value: 'Моя правка' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Запись изменена кем-то ещё');
+    expect(alert.textContent).toContain('09.12.2026 12:34');
+    expect(alert.textContent).toContain('Версия на сервере: 5');
+    expect(alert.textContent).toContain('Изменённые поля: title');
+    const reloadButton = screen.getByRole('button', { name: 'Перезагрузить' });
+
+    // Отказ в подтверждении: локальный ввод и панель остаются, автоперезаписи нет.
+    fireEvent.click(reloadButton);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Перезагрузить узел с сервера? Несохранённые изменения будут потеряны.',
+    );
+    expect(screen.getByDisplayValue('Моя правка')).toBeTruthy();
+    expect(screen.getByText('Запись изменена кем-то ещё')).toBeTruthy();
+
+    // Явное согласие: серверные данные применяются, панель исчезает.
+    vi.mocked(api.adminNodes).mockResolvedValue([
+      makeNode({ title: 'Серверная версия', version: 5 }),
+    ]);
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(reloadButton);
+    await waitFor(() => expect(screen.getByDisplayValue('Серверная версия')).toBeTruthy());
+    expect(screen.queryByText('Запись изменена кем-то ещё')).toBeNull();
   });
 });

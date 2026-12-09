@@ -102,6 +102,8 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
       practiceMd: '',
       resourcesMd: '',
       quiz: [],
+      // Плейсхолдер живёт до ответа /api/node; реальная версия придёт из него.
+      version: 1,
     };
   }, [baseNode]);
 

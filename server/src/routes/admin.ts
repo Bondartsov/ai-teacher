@@ -40,6 +40,7 @@ class HttpError extends Error {
     readonly statusCode: number,
     readonly code: string,
     message: string,
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = 'HttpError';
@@ -120,31 +121,55 @@ const BranchBody = z
   })
   .strict();
 
-const NodeBody = z
-  .object({
-    id: IdSchema,
-    branchId: IdSchema,
-    title: z.string().min(1).max(300),
-    summary: z.string().max(2000).nullable().default(null),
-    contentMd: z.string().max(200_000).default(''),
-    practiceMd: z.string().max(100_000).default(''),
-    resourcesMd: z.string().max(100_000).default(''),
-    tier: z.number().int().min(1).max(100),
-    xp: z.number().int().min(1).max(1000),
-    requires: z.array(IdSchema).max(50).default([]),
-    requiredLevel: z.number().int().min(1).max(100),
-    positionX: z.number().finite(),
-    positionY: z.number().finite(),
-    status: StatusSchema,
-    sortOrder: z.number().int().min(0).max(100_000).default(0),
-    achievementId: IdSchema.nullable().default(null),
-    quiz: z.array(QuizSchema).max(QUIZ_MAX_QUESTIONS).default([]),
-  })
-  .strict()
-  .refine((node) => new Set(node.requires).size === node.requires.length, {
+const NodeFields = z.object({
+  id: IdSchema,
+  branchId: IdSchema,
+  title: z.string().min(1).max(300),
+  summary: z.string().max(2000).nullable().default(null),
+  contentMd: z.string().max(200_000).default(''),
+  practiceMd: z.string().max(100_000).default(''),
+  resourcesMd: z.string().max(100_000).default(''),
+  tier: z.number().int().min(1).max(100),
+  xp: z.number().int().min(1).max(1000),
+  requires: z.array(IdSchema).max(50).default([]),
+  requiredLevel: z.number().int().min(1).max(100),
+  positionX: z.number().finite(),
+  positionY: z.number().finite(),
+  status: StatusSchema,
+  sortOrder: z.number().int().min(0).max(100_000).default(0),
+  achievementId: IdSchema.nullable().default(null),
+  quiz: z.array(QuizSchema).max(QUIZ_MAX_QUESTIONS).default([]),
+});
+
+const NodeBody = NodeFields.strict().refine(
+  (node) => new Set(node.requires).size === node.requires.length,
+  {
     message: 'requires содержит дубликаты',
     path: ['requires'],
-  });
+  },
+);
+
+/**
+ * PATCH: те же поля NodeBody, но все необязательные; `version` — ожидаемая
+ * версия для оптимистичной блокировки. `id` меняется только reorder'ом,
+ * поэтому в патч не входит. Хотя бы одно поле, кроме version, обязательно.
+ */
+const NodePatchBody = NodeFields.omit({ id: true })
+  .partial()
+  .extend({ version: z.number().int().min(1) })
+  .strict()
+  .refine((patch) => Object.keys(patch).some((key) => key !== 'version'), {
+    message: 'PATCH: нужно хотя бы одно поле узла',
+    path: [],
+  })
+  .refine(
+    (patch) =>
+      patch.requires === undefined || new Set(patch.requires).size === patch.requires.length,
+    {
+      message: 'requires содержит дубликаты',
+      path: ['requires'],
+    },
+  );
 
 /** Тело перестановки узлов: только объявленные контрактом поля. */
 const ReorderBody = z
@@ -399,7 +424,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       });
 
       // ---- Узлы ----
-      scope.get('/nodes', async () => ({ nodes: ctx.store.listNodes().map(toNodeInput) }));
+      scope.get('/nodes', async () => ({ nodes: ctx.store.listNodes().map((row) => toNodeDetail(row)) }));
 
       scope.post('/nodes', async (request, reply) => {
         const input = NodeBody.parse(request.body);
@@ -410,7 +435,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         assertNodeReferences(ctx.store, input);
         ctx.store.upsertNode(input);
         logInfo('admin', 'node created', { requestId: request.id, nodeId: input.id });
-        return reply.code(201).send(toNodeInput(ctx.store.getNode(input.id) ?? assertNodeExists(ctx.store, input.id)));
+        return reply.code(201).send(toNodeDetail(assertNodeExists(ctx.store, input.id)));
       });
 
       scope.put('/nodes/:id', async (request) => {
@@ -424,6 +449,39 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         ctx.store.upsertNode(input);
         logInfo('admin', 'node updated', { requestId: request.id, nodeId: id });
         return toNodeInput(assertNodeExists(ctx.store, id));
+      });
+
+      /**
+       * Частичное сохранение с оптимистичной блокировкой. PUT выше остаётся
+       * для обратной совместимости (полная замена без версии); PATCH требует
+       * ожидаемую version и на несовпадении отдаёт 409 VERSION_CONFLICT.
+       */
+      scope.patch('/nodes/:id', async (request) => {
+        const { id } = IdParams.parse(request.params);
+        const body = NodePatchBody.parse(request.body);
+        const current = assertNodeExists(ctx.store, id);
+        if (body.version !== current.version) {
+          throw versionConflict(current);
+        }
+
+        const { version, ...patch } = body;
+        const merged: NodeInput = { ...toNodeInput(current), ...patch };
+        assertPublishable(merged);
+        assertNodeReferences(ctx.store, merged);
+
+        const changed = ctx.store.patchNode(merged, version);
+        if (changed === 0) {
+          // Версию изменили между чтением и записью — отдаём актуальное состояние.
+          throw versionConflict(assertNodeExists(ctx.store, id));
+        }
+
+        logInfo('admin', 'node patched', {
+          requestId: request.id,
+          nodeId: id,
+          version: version + 1,
+          fields: Object.keys(patch),
+        });
+        return toNodeDetail(assertNodeExists(ctx.store, id));
       });
 
       scope.delete('/nodes/:id', async (request) => {
@@ -683,4 +741,12 @@ function assertNodeExists(store: Store, id: string): NodeRow {
     throw new HttpError(404, 'not_found', `Узел «${id}» не найден`);
   }
   return row;
+}
+
+/** 409 с актуальной версией/временем: клиент покажет конфликт, но не перезапишет. */
+function versionConflict(row: NodeRow): HttpError {
+  return new HttpError(409, 'VERSION_CONFLICT', 'Запись изменена кем-то ещё', {
+    version: row.version,
+    updatedAt: row.updatedAt,
+  });
 }

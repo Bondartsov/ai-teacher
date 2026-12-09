@@ -253,3 +253,124 @@ describe('импорт в режиме replace (F-07)', () => {
     expect(store.getNode('n-new')).toBeDefined();
   });
 });
+
+describe('PATCH узла и оптимистичная блокировка (волна 4)', () => {
+  beforeEach(() => {
+    store.upsertBranch(makeBranch('br', 'published'));
+  });
+
+  async function createNode(): Promise<{ id: string; version: number }> {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/nodes',
+      headers: ADMIN_HEADERS,
+      payload: makeNode('n1', 'br', 'draft'),
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    return { id: body.id as string, version: body.version as number };
+  }
+
+  it('PATCH(version=1) → OK; повтор с version=1 → 409; PATCH с актуальной версией → OK', async () => {
+    const created = await createNode();
+    expect(created).toEqual({ id: 'n1', version: 1 });
+
+    const first = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1, title: 'Первая правка' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({
+      id: 'n1',
+      title: 'Первая правка',
+      version: 2,
+      contentMd: 'Теория',
+      quiz: QUIZ,
+    });
+
+    // Незатронутые поля не перетираются: patch содержит только title.
+    expect(store.getNode('n1')?.contentMd).toBe('Теория');
+
+    const stale = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1, title: 'Устаревшая правка' },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(stale.json().error.details.version).toBe(2);
+    expect(typeof stale.json().error.details.updatedAt).toBe('string');
+    expect(store.getNode('n1')?.title).toBe('Первая правка');
+
+    const fresh = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 2, title: 'Актуальная правка' },
+    });
+    expect(fresh.statusCode).toBe(200);
+    expect(fresh.json()).toMatchObject({ title: 'Актуальная правка', version: 3 });
+    expect(store.getNode('n1')?.version).toBe(3);
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/api/admin/nodes',
+      headers: ADMIN_HEADERS,
+    });
+    expect(listed.json().nodes[0]).toMatchObject({ id: 'n1', version: 3 });
+  });
+
+  it('отвергает PATCH без полей и без версии; 404 на неизвестный узел', async () => {
+    await createNode();
+
+    const noFields = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1 },
+    });
+    expect(noFields.statusCode).toBe(400);
+    expect(noFields.json().error.code).toBe('validation_failed');
+
+    const noVersion = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { title: 'Без версии' },
+    });
+    expect(noVersion.statusCode).toBe(400);
+
+    const extraField = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1, title: 'С лишним полем', unexpected: true },
+    });
+    expect(extraField.statusCode).toBe(400);
+    expect(extraField.json().error.code).toBe('validation_failed');
+
+    const unknown = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/nodes/nope',
+      headers: ADMIN_HEADERS,
+      payload: { version: 1, title: 'Нет узла' },
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('PUT остаётся совместимым: полная замена без версии и инкремент в БД', async () => {
+    await createNode();
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/nodes/n1',
+      headers: ADMIN_HEADERS,
+      payload: makeNode('n1', 'br', 'draft', 0, { title: 'PUT без версии' }),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(store.getNode('n1')).toMatchObject({ title: 'PUT без версии', version: 2 });
+  });
+});

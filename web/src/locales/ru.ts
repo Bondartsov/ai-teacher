@@ -426,6 +426,15 @@ export const ru = {
       rollback: 'Откатить изменения',
       unsavedLeave: 'Есть несохранённые изменения. Уйти со страницы без сохранения?',
       unpublishConfirm: 'Узел станет невидимым читателям. Продолжить?',
+      conflictTitle: 'Запись изменена кем-то ещё',
+      conflictUpdated: (version: number, time: string) =>
+        `Версия на сервере: ${version}. Последнее изменение: ${time}.`,
+      conflictFields: (fields: string) => `Изменённые поля: ${fields}.`,
+      conflictNoChanges: 'Изменённых полей нет.',
+      conflictReload: 'Перезагрузить',
+      conflictReloadConfirm:
+        'Перезагрузить узел с сервера? Несохранённые изменения будут потеряны.',
+      conflictReloaded: 'Узел перезагружен с сервера',
       draftFound: (savedAt: string) => `Найден несохранённый черновик от ${savedAt}. Восстановить?`,
       draftRestore: 'Восстановить',
       draftDiscard: 'Отбросить',

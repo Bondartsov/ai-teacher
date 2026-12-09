@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/types';
-import type { NodeInput, Quiz } from '@/lib/types';
+import type { NodeInput, NodePatchInput, Quiz } from '@/lib/types';
 
 export interface NodeDraft {
   /** ISO-время записи черновика. */
@@ -119,6 +119,46 @@ export function sameNodeInput(a: NodeInput, b: NodeInput): boolean {
     a.quiz.length === b.quiz.length &&
     a.quiz.every((question, index) => sameQuiz(question, b.quiz[index]!))
   );
+}
+
+function sameQuizList(a: Quiz[], b: Quiz[]): boolean {
+  return a.length === b.length && a.every((question, index) => sameQuiz(question, b[index]!));
+}
+
+/**
+ * Поля, изменённые относительно серверного снимка — тело PATCH.
+ *
+ * `id` и `version` не входят: id задан путём, версия передаётся отдельно.
+ * `null` — отличий нет, отправлять нечего.
+ */
+export function changedNodeFields(base: NodeInput, next: NodeInput): NodePatchInput | null {
+  const patch: Partial<NodeInput> = {};
+  if (next.branchId !== base.branchId) patch.branchId = next.branchId;
+  if (next.title !== base.title) patch.title = next.title;
+  if (next.summary !== base.summary) patch.summary = next.summary;
+  if (next.tier !== base.tier) patch.tier = next.tier;
+  if (next.xp !== base.xp) patch.xp = next.xp;
+  if (!sameStringArray(next.requires, base.requires)) patch.requires = next.requires;
+  if (next.requiredLevel !== base.requiredLevel) patch.requiredLevel = next.requiredLevel;
+  if (next.positionX !== base.positionX) patch.positionX = next.positionX;
+  if (next.positionY !== base.positionY) patch.positionY = next.positionY;
+  if (next.status !== base.status) patch.status = next.status;
+  if ((next.sortOrder ?? 0) !== (base.sortOrder ?? 0)) patch.sortOrder = next.sortOrder;
+  if ((next.achievementId ?? null) !== (base.achievementId ?? null)) {
+    patch.achievementId = next.achievementId;
+  }
+  if (next.contentMd !== base.contentMd) patch.contentMd = next.contentMd;
+  if (next.practiceMd !== base.practiceMd) patch.practiceMd = next.practiceMd;
+  if (next.resourcesMd !== base.resourcesMd) patch.resourcesMd = next.resourcesMd;
+  if (!sameQuizList(next.quiz, base.quiz)) patch.quiz = next.quiz;
+
+  const keys = Object.keys(patch);
+  return keys.length > 0 ? (patch as NodePatchInput) : null;
+}
+
+/** Имена изменённых полей — для панели конфликта версий. */
+export function changedNodeFieldNames(base: NodeInput, next: NodeInput): string[] {
+  return Object.keys(changedNodeFields(base, next) ?? {});
 }
 
 /** Черновик «свежее» серверных данных, если он записан позже `updatedAt`. */

@@ -1,5 +1,6 @@
--- Схема Skill Tree, версия 2.
+-- Схема Skill Tree, версия 3.
 -- Идемпотентна: применяется при каждом старте, данные не теряет.
+-- Миграции старых БД (sort_order, version) выполняет db.ts до применения схемы.
 -- Даты хранятся в ISO (машинный формат), UI показывает ДД.ММ.ГГГГ.
 
 CREATE TABLE IF NOT EXISTS achievements (
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   achievement_id TEXT REFERENCES achievements(id) ON DELETE SET NULL,
   quiz_json      TEXT NOT NULL DEFAULT '[]',
   sort_order     INTEGER NOT NULL DEFAULT 0,
+  version        INTEGER NOT NULL DEFAULT 1,
   created_at     TEXT NOT NULL,
   updated_at     TEXT NOT NULL
 );

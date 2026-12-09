@@ -24,7 +24,7 @@ import { logWarn, type LogEntry } from './logger';
 import { openSqlite, type SqliteDatabase, type SqliteStatement } from './sqlite';
 
 /** Версия схемы. Растёт вместе с миграциями. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Строка ветки из БД (совпадает с контрактом Branch). */
 export type BranchRow = Branch;
@@ -48,6 +48,8 @@ export interface NodeRow {
   achievementId: string | null;
   quizJson: string;
   sortOrder: number;
+  /** Версия записи для оптимистичной блокировки (PATCH). */
+  version: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -62,7 +64,7 @@ export type BranchInput = Omit<Branch, 'createdAt' | 'updatedAt'>;
  */
 export type NodeInput = Omit<
   NodeDetail,
-  'createdAt' | 'updatedAt' | 'locked' | 'sortOrder'
+  'createdAt' | 'updatedAt' | 'locked' | 'sortOrder' | 'version'
 > & { sortOrder?: number };
 
 /** Вход для создания/обновления достижения. */
@@ -99,7 +101,7 @@ const NODE_COLUMNS = `
   tier, xp, requires_json AS requiresJson, required_level AS requiredLevel,
   position_x AS positionX, position_y AS positionY, status,
   achievement_id AS achievementId, quiz_json AS quizJson,
-  sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt
+  sort_order AS sortOrder, version, created_at AS createdAt, updated_at AS updatedAt
 `;
 
 const ACHIEVEMENT_COLUMNS = `
@@ -265,6 +267,7 @@ export function toNodeDetail(row: NodeRow, branchStatus: BranchStatus = 'publish
     practiceMd: row.practiceMd,
     resourcesMd: row.resourcesMd,
     quiz: parseQuiz(row.quizJson),
+    version: row.version,
   };
 }
 
@@ -282,6 +285,11 @@ export interface Store {
   listNodes(options?: { statuses?: readonly BranchStatus[]; branchId?: string }): NodeRow[];
   getNode(id: string): NodeRow | undefined;
   upsertNode(input: NodeInput, now?: string): void;
+  /**
+   * Частичное обновление узла с оптимистичной блокировкой.
+   * Возвращает число изменённых строк: 0 — версия не совпала.
+   */
+  patchNode(input: NodeInput, expectedVersion: number, now?: string): number;
   deleteNode(id: string): number;
   /** Прямой алиас старого ID узла: undefined, если алиаса нет. */
   getNodeAlias(oldId: string): string | undefined;
@@ -441,6 +449,7 @@ class SqliteStore implements Store {
            achievement_id = excluded.achievement_id,
            quiz_json = excluded.quiz_json,
            sort_order = excluded.sort_order,
+           version = nodes.version + 1,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -464,6 +473,53 @@ class SqliteStore implements Store {
         now,
         now,
       );
+  }
+
+  patchNode(input: NodeInput, expectedVersion: number, now = new Date().toISOString()): number {
+    return this.statements
+      .get(
+        `UPDATE nodes SET
+           branch_id = ?,
+           title = ?,
+           summary = ?,
+           content_md = ?,
+           practice_md = ?,
+           resources_md = ?,
+           tier = ?,
+           xp = ?,
+           requires_json = ?,
+           required_level = ?,
+           position_x = ?,
+           position_y = ?,
+           status = ?,
+           achievement_id = ?,
+           quiz_json = ?,
+           sort_order = ?,
+           version = version + 1,
+           updated_at = ?
+         WHERE id = ? AND version = ?`,
+      )
+      .run(
+        input.branchId,
+        input.title,
+        input.summary,
+        input.contentMd,
+        input.practiceMd,
+        input.resourcesMd,
+        input.tier,
+        input.xp,
+        JSON.stringify(input.requires),
+        input.requiredLevel,
+        input.positionX,
+        input.positionY,
+        input.status,
+        input.achievementId,
+        JSON.stringify(input.quiz),
+        input.sortOrder ?? 0,
+        now,
+        input.id,
+        expectedVersion,
+      ).changes;
   }
 
   deleteNode(id: string): number {
@@ -637,9 +693,10 @@ export function openStore(config: Config): Store {
     );
   }
 
-  // Миграция до применения schema.sql: старая таблица nodes не содержит
-  // sort_order, поэтому индекс из схемы можно создавать только после ALTER.
+  // Миграции до применения schema.sql: старые таблицы nodes не содержат
+  // sort_order/version, поэтому индексы и код версии требуют ALTER.
   migrateNodesSortOrder(db);
+  migrateNodesVersion(db);
 
   const schemaPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'schema.sql');
   db.exec(readFileSync(schemaPath, 'utf8'));
@@ -670,6 +727,22 @@ function migrateNodesSortOrder(db: SqliteDatabase): void {
          AND (other.tier < nodes.tier OR (other.tier = nodes.tier AND other.id <= nodes.id))
      )`,
   );
+}
+
+/**
+ * Идемпотентная миграция v2 → v3: добавляет version для оптимистичной
+ * блокировки. Существующие узлы получают версию 1.
+ */
+function migrateNodesVersion(db: SqliteDatabase): void {
+  const columns = db.pragma('table_info(nodes)');
+  if (!Array.isArray(columns) || columns.length === 0) {
+    return;
+  }
+  const names = columns.map((column) => (column as { name: string }).name);
+  if (names.includes('version')) {
+    return;
+  }
+  db.exec('ALTER TABLE nodes ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
 }
 
 function logWarnIfNoForeignKeys(db: SqliteDatabase): void {

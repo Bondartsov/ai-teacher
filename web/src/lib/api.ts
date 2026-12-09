@@ -11,6 +11,7 @@ import {
   type ImportResult,
   type NodeDetail,
   type NodeInput,
+  type NodePatchInput,
   type ProgressPayload,
   type Quiz,
   type ReorderNodesInput,
@@ -94,7 +95,7 @@ export function errorMessage(error: unknown): string {
    ───────────────────────────────────────────────────────────── */
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   admin?: boolean;
   /** Только для первичной проверки токена: не пишем в sessionStorage до успеха. */
@@ -338,6 +339,7 @@ function normalizeNodeDetail(raw: unknown): NodeDetail {
     practiceMd: asString(value.practiceMd),
     resourcesMd: asString(value.resourcesMd),
     quiz: asArray(value.quiz) as Quiz[],
+    version: asNumber(value.version, 1),
   };
 }
 
@@ -558,6 +560,30 @@ export async function adminUpdateNode(id: string, input: NodeInput): Promise<Nod
     }),
   );
 }
+
+/**
+ * Частичное сохранение узла с оптимистичной блокировкой.
+ *
+ * `expectedVersion` — версия, которую редактор загрузил/получил после
+ * сохранения. При несовпадении сервер отвечает 409 VERSION_CONFLICT с
+ * актуальными version/updatedAt; клиент не перезаписывает чужую правку.
+ */
+export async function adminPatchNode(
+  id: string,
+  patch: NodePatchInput,
+  expectedVersion: number,
+): Promise<NodeDetail> {
+  return normalizeNodeDetail(
+    await request<unknown>(`/api/admin/nodes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { ...patch, version: expectedVersion },
+      admin: true,
+    }),
+  );
+}
+
+/** Алиас с именем из контракта плана: patchNode(id, patch, expectedVersion). */
+export const patchNode = adminPatchNode;
 
 export async function adminDeleteNode(id: string): Promise<void> {
   await request<unknown>(`/api/admin/nodes/${encodeURIComponent(id)}`, {

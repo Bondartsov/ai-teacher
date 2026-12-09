@@ -1,12 +1,13 @@
 import type {
   Branch,
   NodeDetail,
+  NodePatchInput,
   ProgressPayload,
   Quiz,
   TreeNode,
 } from '@skill-tree/shared';
 
-export type { Branch, NodeDetail, ProgressPayload, Quiz, TreeNode };
+export type { Branch, NodeDetail, NodePatchInput, ProgressPayload, Quiz, TreeNode };
 export {
   QUIZ_HINT_MAX,
   QUIZ_MAX_ITEMS,
@@ -99,6 +100,8 @@ export interface NodeInput {
   practiceMd: string;
   resourcesMd: string;
   quiz: Quiz[];
+  /** Ожидаемая версия серверной записи; для нового узла отсутствует. */
+  version?: number;
 }
 
 export interface AchievementInput {

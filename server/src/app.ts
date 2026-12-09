@@ -86,7 +86,12 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       });
     }
 
-    const failure = error as { statusCode?: number; code?: string; message?: string };
+    const failure = error as {
+      statusCode?: number;
+      code?: string;
+      message?: string;
+      details?: unknown;
+    };
     const statusCode = typeof failure.statusCode === 'number' ? failure.statusCode : 500;
     const code = typeof failure.code === 'string' ? failure.code : 'error';
     if (statusCode >= 500) {
@@ -108,7 +113,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       code,
     });
     return reply.code(statusCode).send({
-      error: { code, message: failure.message ?? 'Ошибка запроса' },
+      error: {
+        code,
+        message: failure.message ?? 'Ошибка запроса',
+        ...(failure.details === undefined ? {} : { details: failure.details }),
+      },
     });
   });
 
