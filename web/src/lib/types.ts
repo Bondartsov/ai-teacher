@@ -17,6 +17,7 @@ export {
   QUIZ_MIN_ITEMS,
   QUIZ_MIN_OPTIONS,
   QUIZ_OPTION_MAX,
+  QUIZ_PASS_THRESHOLD,
   QUIZ_Q_MAX,
 } from '@skill-tree/shared';
 
@@ -41,6 +42,8 @@ export interface TreeResponse {
   branches: Branch[];
   nodes: TreeNode[];
   achievements: Achievement[];
+  /** Q3: порог сдачи квиза с сервера (1..100), не хардкод клиента. */
+  quizPassThreshold: number;
 }
 
 export interface SearchHit {

@@ -24,6 +24,7 @@ function makeConfig(): Config {
     dbFile: ':memory:',
     webDist: join(tmpdir(), `ai-teacher-search-no-dist-${process.pid}`),
     logLevel: 'silent',
+    quizPassThreshold: 80,
     warnings: [],
   };
 }

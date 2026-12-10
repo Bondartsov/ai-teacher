@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { QUIZ_PASS_THRESHOLD as DEFAULT_QUIZ_PASS_THRESHOLD } from '@skill-tree/shared';
 import { z } from 'zod';
 
 /** Корень репозитория (server/src -> server -> корень). */
@@ -26,6 +27,8 @@ export interface Config {
   dbFile: string;
   webDist: string;
   logLevel: LogLevelName;
+  /** Порог успешной сдачи квиза, проценты (1..100). Отдаётся публичному клиенту. */
+  quizPassThreshold: number;
   /** Некритичные замечания, которые нужно залогировать после старта логгера. */
   warnings: string[];
 }
@@ -50,6 +53,20 @@ const EnvSchema = z.object({
     z.enum(['development', 'test', 'production']).default('development'),
   ),
   HOST: z.preprocess(emptyToUndefined, z.string().min(1).default('127.0.0.1')),
+  /**
+   * Q3: порог сдачи квиза настраивается окружением. Не секрет — значение
+   * уходит публичному клиенту в /api/tree. Некорректное значение — ошибка
+   * конфигурации, а не тихий откат к дефолту.
+   */
+  QUIZ_PASS_THRESHOLD: z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(DEFAULT_QUIZ_PASS_THRESHOLD),
+  ),
 });
 
 /**
@@ -107,6 +124,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbFile,
     webDist: join(REPO_ROOT, 'web', 'dist'),
     logLevel: parsed.data.LOG_LEVEL,
+    quizPassThreshold: parsed.data.QUIZ_PASS_THRESHOLD,
     warnings,
   };
 }

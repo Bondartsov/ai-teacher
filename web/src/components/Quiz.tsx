@@ -9,11 +9,14 @@ import {
   secondsLeft,
   startCooldown,
 } from '@/lib/quizCooldown';
+import { isQuizPassed, quizScorePercent } from '@/lib/quizScore';
 import type { Quiz as QuizModel } from '@/lib/types';
 
 interface QuizProps {
   nodeId: string;
   quiz: QuizModel[];
+  /** Q3: порог сдачи с сервера (1..100), не литерал в компоненте. */
+  passThreshold: number;
   bestScore?: number;
   onPassed: (score: number) => void;
 }
@@ -46,7 +49,7 @@ function isCorrect(question: QuizModel, answer: Answer | undefined): boolean {
   return sameSet(selected, expected);
 }
 
-export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
+export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: QuizProps) {
   const questions = useMemo(() => quiz, [quiz]);
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -87,21 +90,23 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
     });
     setSubmitted(false);
     setResult('idle');
+    setExplanations(new Set());
   }, []);
 
   const setSingle = useCallback((index: number, optionIndex: number) => {
     setAnswers((current) => ({ ...current, [index]: optionIndex }));
     setSubmitted(false);
     setResult('idle');
+    setExplanations(new Set());
   }, []);
 
   const submit = useCallback(() => {
     if (isCooldown || answeredCount === 0) return;
     const correct = questions.filter((question, index) => isCorrect(question, answers[index])).length;
-    const percent = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
+    const percent = quizScorePercent(correct, questions.length);
     setSubmitted(true);
     setScore(percent);
-    if (percent >= 80) {
+    if (isQuizPassed(percent, passThreshold)) {
       setResult('passed');
       clearCooldown(nodeId);
       setCooldownUntil(0);
@@ -112,7 +117,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
       setCooldownUntil(until);
       setNow(Date.now());
     }
-  }, [answeredCount, answers, isCooldown, nodeId, onPassed, questions]);
+  }, [answeredCount, answers, isCooldown, nodeId, onPassed, passThreshold, questions]);
 
   const toggleHint = (index: number) => {
     setHints((current) => {
@@ -139,7 +144,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
   return (
     <div className="quiz">
       <div className="row-between">
-        <p className="practice-cap">{ru.quiz.lead}</p>
+        <p className="practice-cap">{ru.quiz.lead(passThreshold)}</p>
         {bestScore > 0 ? (
           <span className="state-pill" style={{ color: 'var(--ds-good)', borderColor: 'color-mix(in oklch, var(--ds-good) 40%, var(--ds-border))' }}>
             <ShieldCheck className="h-3 w-3" aria-hidden="true" />

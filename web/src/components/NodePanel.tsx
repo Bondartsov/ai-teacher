@@ -15,7 +15,7 @@ import {
   skillPoints,
   totalXp,
 } from '@/lib/progression';
-import type { NodeDetail, TreeNode } from '@/lib/types';
+import { QUIZ_PASS_THRESHOLD, type NodeDetail, type TreeNode } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { useTree } from '@/hooks/useTree';
 import { Markdown } from './Markdown';
@@ -126,7 +126,9 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
   const hasQuiz = (node?.quiz.length ?? 0) > 0;
   const completed = state === 'completed';
   const locked = state === 'locked';
-  const quizPassed = bestScore >= 80;
+  // Q3: порог с сервера; фолбэк — тот же shared-дефолт, если сервер старый.
+  const passThreshold = tree?.quizPassThreshold ?? QUIZ_PASS_THRESHOLD;
+  const quizPassed = bestScore >= passThreshold;
   const loading = Boolean(nodeId) && !gateLocked && (query.isLoading || query.isPlaceholderData);
 
   const practice = useMemo(() => {
@@ -422,7 +424,13 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
               </div>
             </>
           ) : hasQuiz ? (
-            <Quiz nodeId={node.id} quiz={node.quiz} bestScore={bestScore} onPassed={handleQuizPassed} />
+            <Quiz
+              nodeId={node.id}
+              quiz={node.quiz}
+              passThreshold={passThreshold}
+              bestScore={bestScore}
+              onPassed={handleQuizPassed}
+            />
           ) : (
             <p className="practice-cap">{ru.admin.nodes.quizEmpty}</p>
           )

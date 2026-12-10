@@ -33,7 +33,8 @@ export function registerTreeRoutes(app: FastifyInstance, ctx: AppContext): void 
       nodes: nodes.length,
       achievements: achievements.length,
     });
-    return { branches, nodes, achievements, version: 1 };
+    // Q3: порог квиза — публичная настройка, клиент не хардкодит 80.
+    return { branches, nodes, achievements, version: 1, quizPassThreshold: ctx.config.quizPassThreshold };
   });
 
   app.get('/api/tree/full', { preHandler: adminGuard(ctx.config) }, async () => {
@@ -49,6 +50,6 @@ export function registerTreeRoutes(app: FastifyInstance, ctx: AppContext): void 
       nodes: nodes.length,
       achievements: achievements.length,
     });
-    return { branches, nodes, achievements, version: 1 };
+    return { branches, nodes, achievements, version: 1, quizPassThreshold: ctx.config.quizPassThreshold };
   });
 }

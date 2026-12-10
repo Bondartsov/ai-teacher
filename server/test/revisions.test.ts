@@ -27,6 +27,7 @@ function makeConfig(dbFile = ':memory:'): Config {
     dbFile,
     webDist: join(tmpdir(), `ai-teacher-revisions-no-dist-${process.pid}`),
     logLevel: 'silent',
+    quizPassThreshold: 80,
     warnings: [],
   };
 }

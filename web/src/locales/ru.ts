@@ -214,7 +214,7 @@ export const ru = {
   },
   quiz: {
     title: 'Проверка',
-    lead: 'Порог — 80%. После успеха узел можно отметить изученным.',
+    lead: (threshold: number) => `Порог — ${threshold}%. После успеха узел можно отметить изученным.`,
     question: (n: number, total: number) => `Вопрос ${n} из ${total}`,
     singleHint: 'Один вариант',
     multiHint: 'Несколько вариантов',

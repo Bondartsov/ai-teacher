@@ -212,6 +212,12 @@ const BatchTextBody = z
       )
       .min(1)
       .max(50),
+    /**
+     * T8.1: предварительная проверка пачки без записи. Используется CLI
+     * batch-patch (режим по умолчанию), чтобы не дублировать правила
+     * валидации на клиенте.
+     */
+    dryRun: z.boolean().default(false),
   })
   .strict();
 
@@ -507,11 +513,41 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
        * транзакции: любой конфликт версии/валидации откатывает пачку целиком.
        */
       scope.post('/nodes/batch-text', async (request, reply) => {
-        const { items } = BatchTextBody.parse(request.body);
+        const { items, dryRun } = BatchTextBody.parse(request.body);
         assertUniqueIds(
           items.map((item) => item.id),
           'узлов в пачке',
         );
+
+        // T8.1: dry-run использует ту же zod-схему и те же проверки, что и
+        // запись, но не вызывает patchNode — ни строки в БД не меняется.
+        if (dryRun) {
+          const preview = items.map((item) => {
+            const current = ctx.store.getNode(item.id);
+            if (!current) {
+              throw new HttpError(404, 'not_found', `Узел «${item.id}» не найден`);
+            }
+            if (item.version !== current.version) {
+              throw batchConflict(item.id, current);
+            }
+            const merged: NodeInput = { ...toNodeInput(current), ...item.fields };
+            assertPublishable(merged);
+            assertNodeReferences(ctx.store, merged);
+            return {
+              id: item.id,
+              version: current.version,
+              nextVersion: current.version + 1,
+              fields: Object.keys(item.fields),
+            };
+          });
+
+          logInfo('admin', 'batch text dry-run', {
+            requestId: request.id,
+            count: preview.length,
+            items: items.length,
+          });
+          return reply.code(200).send({ ok: true, dryRun: true, count: preview.length, preview });
+        }
 
         const updated = ctx.store.runInTransaction(() =>
           items.map((item) => {

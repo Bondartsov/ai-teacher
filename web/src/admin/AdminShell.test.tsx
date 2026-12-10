@@ -26,7 +26,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   };
 });
 
-const TREE = { branches: [], nodes: [], achievements: [] };
+const TREE = { branches: [], nodes: [], achievements: [], quizPassThreshold: 80 };
 
 beforeEach(() => {
   useAppStore.setState({ adminToken: 'test-token', toasts: [] });

@@ -24,6 +24,7 @@ function makeConfig(): Config {
     dbFile: ':memory:',
     webDist: join(tmpdir(), `ai-teacher-batch-no-dist-${process.pid}`),
     logLevel: 'silent',
+    quizPassThreshold: 80,
     warnings: [],
   };
 }
@@ -89,6 +90,45 @@ function postBatch(body: unknown) {
 }
 
 describe('batch-text', () => {
+  it('dry-run проверяет пачку и не меняет БД (T8.1)', async () => {
+    const response = await postBatch({
+      dryRun: true,
+      items: [
+        { id: 'n1', version: 1, fields: { title: 'Черновик' } },
+        { id: 'n2', version: 1, fields: { quiz: [] } },
+      ],
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      ok: true,
+      dryRun: true,
+      count: 2,
+      preview: [
+        { id: 'n1', version: 1, nextVersion: 2, fields: ['title'] },
+        { id: 'n2', version: 1, nextVersion: 2, fields: ['quiz'] },
+      ],
+    });
+    // Ни одна строка не записана: версии и тексты прежние.
+    expect(store.getNode('n1')).toMatchObject({ title: 'Первый', version: 1 });
+    expect(store.getNode('n2')).toMatchObject({ title: 'Второй', version: 1 });
+  });
+
+  it('dry-run возвращает конфликт версии, не трогая данные', async () => {
+    const response = await postBatch({
+      dryRun: true,
+      items: [
+        { id: 'n1', version: 1, fields: { title: 'Ок' } },
+        { id: 'n2', version: 7, fields: { title: 'Конфликт' } },
+      ],
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('VERSION_CONFLICT');
+    expect(store.getNode('n1')).toMatchObject({ title: 'Первый', version: 1 });
+    expect(store.getNode('n2')).toMatchObject({ title: 'Второй', version: 1 });
+  });
+
   it('применяет пачку: обе версии инкрементируются, незатронутые поля остаются', async () => {
     const response = await postBatch({
       items: [

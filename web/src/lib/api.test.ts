@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearNodeCache, getNode } from './api';
+import { clearNodeCache, getNode, getTree } from './api';
 import type { NodeDetail } from './types';
 
 const NODE: NodeDetail = {
@@ -88,5 +88,33 @@ describe('getNode с ETag', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(NODE, ETAG));
     await getNode('n1');
     expect((fetchMock.mock.calls[1]?.[1] as RequestInit).headers).not.toHaveProperty('If-None-Match');
+  });
+});
+
+describe('порог квиза в /api/tree (Q3)', () => {
+  it('берёт порог с сервера', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ branches: [], nodes: [], achievements: [], quizPassThreshold: 55 }, '"tree-1"'),
+    );
+    expect((await getTree()).quizPassThreshold).toBe(55);
+  });
+
+  it('старый сервер без поля — дефолт из shared', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ branches: [], nodes: [], achievements: [] }, '"tree-2"'),
+    );
+    expect((await getTree()).quizPassThreshold).toBe(80);
+  });
+
+  it('некорректное значение зажимается в 1..100', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ branches: [], nodes: [], achievements: [], quizPassThreshold: 0 }, '"tree-3"'),
+    );
+    expect((await getTree()).quizPassThreshold).toBe(1);
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ branches: [], nodes: [], achievements: [], quizPassThreshold: 150 }, '"tree-4"'),
+    );
+    expect((await getTree()).quizPassThreshold).toBe(100);
   });
 });

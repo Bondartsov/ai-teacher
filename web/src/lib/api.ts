@@ -3,6 +3,7 @@ import { readAdminToken } from './adminToken';
 import { ru } from '@/locales/ru';
 import {
   isRecord,
+  QUIZ_PASS_THRESHOLD,
   type Achievement,
   type AchievementInput,
   type AdminProgressRecord,
@@ -281,6 +282,12 @@ function normalizeTree(raw: unknown): TreeResponse {
   let branches: Branch[] = [];
   let nodes: TreeNode[] = [];
   let achievements: Achievement[] = [];
+  // Q3: старый сервер без поля — работаем по дефолту из shared, не по литералу.
+  const thresholdSource = isRecord(value) ? value.quizPassThreshold : undefined;
+  const quizPassThreshold = Math.min(
+    100,
+    Math.max(1, Math.round(asNumber(thresholdSource, QUIZ_PASS_THRESHOLD))),
+  );
 
   if (Array.isArray(value)) {
     const first = value[0];
@@ -304,6 +311,7 @@ function normalizeTree(raw: unknown): TreeResponse {
     branches: branches.filter((branch) => branch && typeof branch.id === 'string'),
     nodes: nodes.filter((node) => node && typeof node.id === 'string'),
     achievements: achievements.filter((item) => item && typeof item.id === 'string'),
+    quizPassThreshold,
   };
 }
 

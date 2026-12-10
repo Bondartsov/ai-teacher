@@ -54,6 +54,7 @@ function makeConfig(dbFile: string): Config {
     // Заведомо несуществующий путь: статический фронтенд в тесте не нужен.
     webDist: join(tmpdir(), `ai-teacher-test-no-dist-${process.pid}`),
     logLevel: 'silent',
+    quizPassThreshold: 80,
     warnings: [],
   };
 }

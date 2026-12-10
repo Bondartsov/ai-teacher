@@ -33,6 +33,7 @@ function makeConfig(): Config {
     // Заведомо несуществующий путь: статический фронтенд в тесте не нужен.
     webDist: join(tmpdir(), `ai-teacher-test-no-dist-${process.pid}`),
     logLevel: 'silent',
+    quizPassThreshold: 80,
     warnings: [],
   };
 }
@@ -147,6 +148,8 @@ describe('видимость дерева (F-04)', () => {
     expect(body.nodes[0]).not.toHaveProperty('contentMd');
     expect(body.branches.map((branch: { id: string }) => branch.id)).toEqual(['br-pub', 'br-soon']);
     expect(body.achievements.map((item: { id: string }) => item.id)).toEqual(['a-visible']);
+    // Q3: порог сдачи квиза отдаётся публичному клиенту.
+    expect(body.quizPassThreshold).toBe(80);
   });
 });
 

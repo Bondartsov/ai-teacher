@@ -60,7 +60,7 @@ function assertNoXss(container: HTMLElement): void {
 describe('Quiz markdown', () => {
   it('рендерит markdown в вопросе, вариантах и подсказке', () => {
     const { container } = render(
-      <Quiz nodeId="node-1" quiz={singleQuiz()} onPassed={vi.fn()} />,
+      <Quiz nodeId="node-1" passThreshold={80} quiz={singleQuiz()} onPassed={vi.fn()} />,
     );
 
     expect(container.querySelector('.quiz-q strong')?.textContent).toBe('Жирный');
@@ -81,7 +81,7 @@ describe('Quiz markdown', () => {
 
   it('не пропускает XSS из вопроса, вариантов и подсказки', () => {
     const { container } = render(
-      <Quiz nodeId="node-1" quiz={singleQuiz()} onPassed={vi.fn()} />,
+      <Quiz nodeId="node-1" passThreshold={80} quiz={singleQuiz()} onPassed={vi.fn()} />,
     );
 
     assertNoXss(container);
@@ -101,7 +101,7 @@ describe('Quiz markdown', () => {
         hint: '',
       },
     ];
-    const { container } = render(<Quiz nodeId="node-1" quiz={quiz} onPassed={vi.fn()} />);
+    const { container } = render(<Quiz nodeId="node-1" passThreshold={80} quiz={quiz} onPassed={vi.fn()} />);
 
     expect(container.querySelector('.quiz-opt strong')?.textContent).toBe('Пункт');
     assertNoXss(container);
@@ -111,7 +111,7 @@ describe('Quiz markdown', () => {
     const quiz = singleQuiz({
       explanation: '**Объяснение** [источник](https://example.com)',
     });
-    const { container } = render(<Quiz nodeId="node-1" quiz={quiz} onPassed={vi.fn()} />);
+    const { container } = render(<Quiz nodeId="node-1" passThreshold={80} quiz={quiz} onPassed={vi.fn()} />);
 
     // Q1: до проверки ответа кнопки и текста объяснения нет.
     expect(screen.queryByRole('button', { name: 'Показать объяснение' })).toBeNull();
@@ -134,12 +134,57 @@ describe('Quiz markdown', () => {
     const quiz = singleQuiz({
       explanation: `**Объяснение** ${XSS_SCRIPT} <img src="x" onerror="window.__xss = true"> [опасная](javascript:window.__xss = true)`,
     });
-    const { container } = render(<Quiz nodeId="node-1" quiz={quiz} onPassed={vi.fn()} />);
+    const { container } = render(<Quiz nodeId="node-1" passThreshold={80} quiz={quiz} onPassed={vi.fn()} />);
 
     fireEvent.click(container.querySelector<HTMLInputElement>('input[type="radio"]')!);
     fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Показать объяснение' }));
 
     assertNoXss(container);
+  });
+
+  it('смена ответа закрывает объяснение и сбрасывает проверку', () => {
+    const quiz = singleQuiz({ explanation: '**Объяснение**' });
+    const { container } = render(<Quiz nodeId="node-reset" passThreshold={80} quiz={quiz} onPassed={vi.fn()} />);
+    const options = container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+
+    fireEvent.click(options[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Показать объяснение' }));
+    expect(container.querySelector('.quiz-hint')).not.toBeNull();
+
+    // Ответ меняется — объяснение не должно оставаться открытым.
+    fireEvent.click(options[1]!);
+    expect(screen.queryByRole('button', { name: /объяснение/i })).toBeNull();
+    expect(container.textContent).not.toContain('Объяснение');
+
+    // Повторная проверка снова даёт кнопку, но объяснение закрыто.
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('button', { name: 'Показать объяснение' })).toBeTruthy();
+    expect(container.querySelector('.quiz-hint')).toBeNull();
+  });
+
+  it('порог приходит пропом: 50% проходит при 50 и не проходит при 80', () => {
+    const quiz: QuizModel[] = [
+      { id: 'q1', type: 'single', q: 'Первый?', options: ['да', 'нет'], answer: 0 },
+      { id: 'q2', type: 'single', q: 'Второй?', options: ['да', 'нет'], answer: 0 },
+    ];
+    const onPassed = vi.fn();
+    const first = render(<Quiz nodeId="threshold-50" passThreshold={50} quiz={quiz} onPassed={onPassed} />);
+    // 1 из 2 верно = 50%.
+    fireEvent.click(first.container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]!);
+    fireEvent.click(first.container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[3]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(onPassed).toHaveBeenCalledWith(50);
+
+    first.unmount();
+    window.localStorage.clear();
+    const second = render(<Quiz nodeId="threshold-80" passThreshold={80} quiz={quiz} onPassed={onPassed} />);
+    fireEvent.click(second.container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]!);
+    fireEvent.click(second.container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[3]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+
+    expect(onPassed).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Пока не хватает')).toBeTruthy();
   });
 });
