@@ -91,6 +91,7 @@ function sameQuiz(a: Quiz, b: Quiz): boolean {
     a.type === b.type &&
     a.q === b.q &&
     (a.hint ?? '') === (b.hint ?? '') &&
+    (a.explanation ?? '') === (b.explanation ?? '') &&
     sameStringArray(a.options, b.options) &&
     sameStringArray(a.items, b.items) &&
     sameAnswer(a.answer, b.answer)

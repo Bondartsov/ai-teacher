@@ -38,6 +38,7 @@ import {
 } from '@/lib/api';
 import { isRecord } from '@/lib/types';
 import {
+  QUIZ_EXPLANATION_MAX,
   QUIZ_HINT_MAX,
   QUIZ_MAX_OPTIONS,
   QUIZ_MAX_QUESTIONS,
@@ -176,6 +177,8 @@ function quizLimitMessage(issue: QuizLimitIssue): string {
       return ru.admin.nodes.quizLimitRowText(question, QUIZ_OPTION_MAX);
     case 'hint':
       return ru.admin.nodes.quizLimitHint(question, QUIZ_HINT_MAX);
+    case 'explanation':
+      return ru.admin.nodes.quizLimitExplanation(question, QUIZ_EXPLANATION_MAX);
   }
 }
 
@@ -892,6 +895,7 @@ export function NodeEditor() {
                 {quizDrafts.map((draft, index) => {
                   const qOver = draft.q.length > QUIZ_Q_MAX;
                   const hintOver = draft.hint.length > QUIZ_HINT_MAX;
+                  const explanationOver = draft.explanation.length > QUIZ_EXPLANATION_MAX;
                   const maxRows = rowLimit(draft.type);
                   return (
                     <div
@@ -1187,6 +1191,41 @@ export function NodeEditor() {
                           }
                           maxHeight={120}
                         />
+                      </div>
+
+                      <div className="mt-2 field">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="label" htmlFor={`quiz-e-${index}`}>
+                            {ru.admin.nodes.quizExplanation}
+                          </label>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              explanationOver ? 'text-bad' : 'text-faint'
+                            }`}
+                          >
+                            {draft.explanation.length}/{QUIZ_EXPLANATION_MAX}
+                          </span>
+                        </div>
+                        <p className="mb-1 text-[11px] leading-4 text-faint">
+                          {ru.admin.nodes.quizExplanationHint}
+                        </p>
+                        <AutoTextarea
+                          id={`quiz-e-${index}`}
+                          className={`input py-2 ${explanationOver ? 'border-bad/50' : ''}`}
+                          value={draft.explanation}
+                          onChange={(event) =>
+                            updateQuizDraft(index, (current) => ({
+                              ...current,
+                              explanation: event.target.value,
+                            }))
+                          }
+                          maxHeight={160}
+                        />
+                        {draft.explanation ? (
+                          <div className="mt-1 rounded-lg border border-[color:var(--line)] bg-ink-900/40 px-2 py-1.5 text-xs text-muted">
+                            <Markdown inline source={draft.explanation} />
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   );

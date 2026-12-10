@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Clock3, Lightbulb, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, Check, Clock3, Lightbulb, ShieldCheck, X } from 'lucide-react';
 import { ru } from '@/locales/ru';
 import { Markdown } from '@/components/Markdown';
 import {
@@ -53,6 +53,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
   const [result, setResult] = useState<'idle' | 'passed' | 'failed'>('idle');
   const [score, setScore] = useState(0);
   const [hints, setHints] = useState<Set<number>>(new Set());
+  const [explanations, setExplanations] = useState<Set<number>>(new Set());
   const [cooldownUntil, setCooldownUntil] = useState(() => getCooldownUntil(nodeId));
   const [, setNow] = useState(() => Date.now());
 
@@ -62,6 +63,7 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
     setSubmitted(false);
     setResult('idle');
     setHints(new Set());
+    setExplanations(new Set());
   }, [nodeId]);
 
   useEffect(() => {
@@ -121,6 +123,15 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
     });
   };
 
+  const toggleExplanation = (index: number) => {
+    setExplanations((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
   if (questions.length === 0) {
     return <p className="practice-cap">{ru.admin.nodes.quizEmpty}</p>;
   }
@@ -163,6 +174,9 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
           const isMulti = question.type === 'multi' || question.type === 'checklist';
           const selectedList = Array.isArray(answer) ? answer : [];
           const hintId = `quiz-hint-${nodeId}-${index}`;
+          const explanationId = `quiz-explanation-${nodeId}-${index}`;
+          // Q1: объяснение не спойлерим до проверки ответа.
+          const hasExplanation = Boolean(question.explanation?.trim());
 
           return (
             <li key={`${nodeId}-${index}`}>
@@ -247,6 +261,27 @@ export function Quiz({ nodeId, quiz, bestScore = 0, onPassed }: QuizProps) {
                     {correct ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <X className="h-3.5 w-3.5" aria-hidden="true" />}
                     {correct ? ru.quiz.answerCorrect : ru.quiz.answerWrong}
                   </p>
+                ) : null}
+
+                {submitted && hasExplanation ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleExplanation(index)}
+                      className="btn btn-ghost"
+                      style={{ minHeight: 28, paddingInline: 0, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase' }}
+                      aria-expanded={explanations.has(index)}
+                      aria-controls={explanationId}
+                    >
+                      <BookOpen className="h-3 w-3" aria-hidden="true" />
+                      {explanations.has(index) ? ru.quiz.hideExplanation : ru.quiz.showExplanation}
+                    </button>
+                    {explanations.has(index) ? (
+                      <div id={explanationId} className="quiz-hint">
+                        <Markdown inline source={question.explanation ?? ''} />
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
               </fieldset>
             </li>

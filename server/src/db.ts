@@ -176,13 +176,20 @@ function isQuiz(value: unknown): value is Quiz {
   );
 }
 
-function parseQuiz(raw: string): Quiz[] {
+/**
+ * Мягкая миграция (Q10): старые quiz_json без `explanation` читаются как есть,
+ * поле подставляется пустой строкой в памяти. БД автоматически не переписывается.
+ */
+export function parseQuiz(raw: string): Quiz[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.filter(isQuiz);
+    return parsed.filter(isQuiz).map((question) => ({
+      ...question,
+      explanation: typeof question.explanation === 'string' ? question.explanation : '',
+    }));
   } catch {
     return [];
   }

@@ -9,6 +9,7 @@ import type {
 
 export type { Branch, NodeDetail, NodePatchInput, ProgressPayload, Quiz, TreeNode };
 export {
+  QUIZ_EXPLANATION_MAX,
   QUIZ_HINT_MAX,
   QUIZ_MAX_ITEMS,
   QUIZ_MAX_OPTIONS,

@@ -477,4 +477,25 @@ describe('NodeEditor', () => {
     await waitFor(() => expect(screen.getByDisplayValue('Серверная версия')).toBeTruthy());
     expect(screen.queryByText('Запись изменена кем-то ещё')).toBeNull();
   });
+
+  it('объяснение вопроса редактируется, имеет счётчик и уходит в PATCH', async () => {
+    vi.mocked(api.adminNodes).mockResolvedValue([
+      makeNode({
+        quiz: [{ id: 'q1', type: 'single', q: 'Вопрос', options: ['A', 'B'], answer: 0, hint: '' }],
+      }),
+    ]);
+    const { container } = renderEditor();
+    await screen.findByDisplayValue('Серверный заголовок');
+
+    const field = container.querySelector<HTMLTextAreaElement>('#quiz-e-0')!;
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: 'Объяснение' } });
+    expect(screen.getByText('10/2000')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+    await waitFor(() => expect(vi.mocked(api.adminPatchNode)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.adminPatchNode).mock.calls[0]![1].quiz![0]).toMatchObject({
+      explanation: 'Объяснение',
+    });
+  });
 });

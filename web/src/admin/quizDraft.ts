@@ -12,6 +12,7 @@
  */
 
 import {
+  QUIZ_EXPLANATION_MAX,
   QUIZ_HINT_MAX,
   QUIZ_MAX_ITEMS,
   QUIZ_MAX_OPTIONS,
@@ -36,6 +37,7 @@ export interface QuizDraft {
   type: QuizType;
   q: string;
   hint: string;
+  explanation: string;
   rows: QuizRow[];
 }
 
@@ -60,6 +62,7 @@ export function draftsFromQuiz(quiz: Quiz[], makeRowId: () => string): QuizDraft
       type: question.type,
       q: question.q,
       hint: question.hint ?? '',
+      explanation: question.explanation ?? '',
       rows: texts.map((text, index) => ({ id: makeRowId(), text, correct: correct.has(index) })),
     };
   });
@@ -76,7 +79,15 @@ export function draftToQuiz(draft: QuizDraft): Quiz {
   const texts = draft.rows.map((row) => row.text);
   const answer = draft.rows.flatMap((row, index) => (row.correct ? [index] : []));
   if (draft.type === 'checklist') {
-    return { id: draft.id, type: draft.type, q: draft.q, items: texts, answer, hint: draft.hint };
+    return {
+      id: draft.id,
+      type: draft.type,
+      q: draft.q,
+      items: texts,
+      answer,
+      hint: draft.hint,
+      explanation: draft.explanation,
+    };
   }
   return {
     id: draft.id,
@@ -85,6 +96,7 @@ export function draftToQuiz(draft: QuizDraft): Quiz {
     options: texts,
     answer: draft.type === 'single' ? (answer[0] ?? 0) : answer,
     hint: draft.hint,
+    explanation: draft.explanation,
   };
 }
 
@@ -100,6 +112,7 @@ export function newDraft(id: string, makeRowId: () => string): QuizDraft {
     type: 'single',
     q: '',
     hint: '',
+    explanation: '',
     rows: [
       { id: makeRowId(), text: '', correct: true },
       { id: makeRowId(), text: '', correct: false },
@@ -249,7 +262,7 @@ export function stepDraft(drafts: QuizDraft[], id: string, delta: -1 | 1): QuizD
 }
 
 /** Код превышения лимита: используется для локализованного сообщения в форме. */
-export type QuizLimitCode = 'questions' | 'question' | 'rows' | 'option' | 'hint';
+export type QuizLimitCode = 'questions' | 'question' | 'rows' | 'option' | 'hint' | 'explanation';
 
 export interface QuizLimitIssue {
   code: QuizLimitCode;
@@ -264,6 +277,7 @@ export function findQuizLimitIssue(drafts: QuizDraft[]): QuizLimitIssue | null {
     const draft = drafts[index]!;
     if (draft.q.length > QUIZ_Q_MAX) return { code: 'question', index };
     if (draft.hint.length > QUIZ_HINT_MAX) return { code: 'hint', index };
+    if (draft.explanation.length > QUIZ_EXPLANATION_MAX) return { code: 'explanation', index };
     if (draft.rows.length > rowLimit(draft.type)) return { code: 'rows', index };
     if (draft.rows.some((row) => row.text.length > QUIZ_OPTION_MAX)) return { code: 'option', index };
   }

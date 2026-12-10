@@ -39,6 +39,12 @@ export const QUIZ_Q_MAX = 1000;
 export const QUIZ_OPTION_MAX = 500;
 /** Максимальная длина подсказки к вопросу, символов. */
 export const QUIZ_HINT_MAX = 1000;
+/**
+ * Максимальная длина объяснения ответа, символов.
+ * Отдельный лимит (не QUIZ_Q_MAX): объяснение — это развёрнутый markdown
+ * с кодом/формулами и может быть длиннее текста самого вопроса.
+ */
+export const QUIZ_EXPLANATION_MAX = 2000;
 /** Минимум вариантов ответа для single/multi. */
 export const QUIZ_MIN_OPTIONS = 2;
 /** Минимум пунктов для checklist. */
@@ -96,6 +102,8 @@ export type Quiz = {
   answer?: number | number[];
   items?: string[];
   hint?: string;
+  /** Развёрнутое объяснение после проверки ответа (markdown, по кнопке). */
+  explanation?: string;
 };
 
 /** Полное содержимое узла (отдаётся только на странице узла). */

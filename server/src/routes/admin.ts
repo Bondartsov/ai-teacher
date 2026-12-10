@@ -8,6 +8,7 @@
  */
 
 import {
+  QUIZ_EXPLANATION_MAX,
   QUIZ_HINT_MAX,
   QUIZ_MAX_ITEMS,
   QUIZ_MAX_OPTIONS,
@@ -72,6 +73,7 @@ const QuizSchema = z
     answer: z.union([z.number().int(), z.array(z.number().int())]).optional(),
     items: z.array(z.string().min(1).max(QUIZ_OPTION_MAX)).max(QUIZ_MAX_ITEMS).optional(),
     hint: z.string().max(QUIZ_HINT_MAX).optional(),
+    explanation: z.string().max(QUIZ_EXPLANATION_MAX).optional(),
   })
   .strict()
   .superRefine((quiz, ctx) => {

@@ -7,7 +7,7 @@
  * только показываются администратору.
  */
 
-import type { Achievement, Quiz } from '@skill-tree/shared';
+import { QUIZ_EXPLANATION_MAX, type Achievement, type Quiz } from '@skill-tree/shared';
 import {
   toNodeDetail,
   toTreeNode,
@@ -84,6 +84,17 @@ function checkQuiz(nodeId: string, quiz: Quiz[]): ValidationIssue[] {
           message: 'checklist: нужны items и answer — индексы верных утверждений',
         });
       }
+    }
+    if (
+      typeof question.explanation === 'string' &&
+      question.explanation.length > QUIZ_EXPLANATION_MAX
+    ) {
+      issues.push({
+        code: 'quiz_explanation_too_long',
+        severity: 'warning',
+        entity: label,
+        message: `объяснение длиннее ${QUIZ_EXPLANATION_MAX} символов`,
+      });
     }
   }
   return issues;
