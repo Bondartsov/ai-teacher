@@ -79,7 +79,7 @@ export function Layout() {
             <span className="brand-mark">
               <MeridianMark />
             </span>
-            <span className="brand-word">MERIDIAN</span>
+            <span className="brand-word">МЕРИДИАН</span>
             <span className="brand-sub">{ru.meta.appName}</span>
           </Link>
 

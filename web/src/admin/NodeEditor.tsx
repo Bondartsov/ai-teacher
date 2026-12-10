@@ -933,9 +933,9 @@ export function NodeEditor() {
                           }
                           aria-label={ru.admin.nodes.quizType}
                         >
-                          <option value="single">single</option>
-                          <option value="multi">multi</option>
-                          <option value="checklist">checklist</option>
+                          <option value="single">{ru.admin.nodes.quizTypeSingle}</option>
+                          <option value="multi">{ru.admin.nodes.quizTypeMulti}</option>
+                          <option value="checklist">{ru.admin.nodes.quizTypeChecklist}</option>
                         </select>
                         <div className="flex items-center gap-0.5">
                           <button
