@@ -89,6 +89,29 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/**
+ * Обработчик 401 (N4 волны 5): регистрирует useAuthStore при создании,
+ * чтобы сбой сессии сбрасывал store без циклических импортов api ↔ store.
+ * Вызовы bootstrap/login/register исключены: их 401 — ожидаемый сценарий
+ * входа, а не протухшая сессия.
+ */
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+const UNAUTHORIZED_EXEMPT_PATHS = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/me']);
+
+function notifyUnauthorized(path: string): void {
+  if (UNAUTHORIZED_EXEMPT_PATHS.has(path)) return;
+  try {
+    unauthorizedHandler?.();
+  } catch {
+    // Сброс сессии не должен маскировать исходную ошибку запроса.
+  }
+}
+
 /** Человеческое сообщение для тоста: серверное или из локали. */
 export function errorMessage(error: unknown): string {
   if (isApiError(error)) {
@@ -208,6 +231,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         requestId,
         durationMs: Math.round(performance.now() - started),
       });
+      if (response.status === 401) notifyUnauthorized(path);
       throw new ApiError(message, {
         status: response.status,
         code,

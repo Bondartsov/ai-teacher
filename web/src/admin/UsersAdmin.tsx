@@ -130,7 +130,7 @@ export function UsersAdmin() {
               <option value="all">{ru.admin.users.statusAll}</option>
             </select>
           </Field>
-          <Field label={ru.admin.nav.dashboard} htmlFor="users-sort">
+          <Field label={ru.admin.users.sortLabel} htmlFor="users-sort">
             <select
               id="users-sort"
               className="input h-10"

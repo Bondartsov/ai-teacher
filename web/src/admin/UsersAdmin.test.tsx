@@ -199,4 +199,114 @@ describe('UsersAdmin', () => {
       expect(api.adminBlockUser).toHaveBeenCalledWith('u1');
     });
   });
+
+  it('N2: ввод в поиск не размонтирует input и не теряет фокус (keepPreviousData)', async () => {
+    renderUsers();
+    await screen.findByText('alice');
+
+    const input = screen.getByPlaceholderText(ru.admin.users.searchPlaceholder) as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: 'ali' } });
+
+    // Debounce + перезапрос: тот же DOM-узел и фокус на месте.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(screen.getByPlaceholderText(ru.admin.users.searchPlaceholder)).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('ali');
+  });
+
+  it('N5: смена status/sort/page уходит параметрами в api', async () => {
+    vi.mocked(api.adminUsersList).mockResolvedValue({ items: [ITEM], total: 50, page: 1, limit: 20 });
+    renderUsers();
+    await screen.findByText('alice');
+
+    fireEvent.change(screen.getByLabelText(ru.admin.users.colStatus), {
+      target: { value: 'blocked' },
+    });
+    await waitFor(() => {
+      expect(api.adminUsersList).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'blocked' }),
+        expect.anything(),
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText(ru.admin.users.sortLabel), {
+      target: { value: 'xp' },
+    });
+    await waitFor(() => {
+      expect(api.adminUsersList).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: 'xp' }),
+        expect.anything(),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.nextPage }));
+    await waitFor(() => {
+      expect(api.adminUsersList).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 2 }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('N5: у deleted пользователя видна кнопка restore и вызывает api', async () => {
+    const deletedDetail: AdminUserDetail = {
+      ...DETAIL,
+      user: { ...DETAIL.user, deletedAt: '2026-12-03T00:00:00.000Z' },
+    };
+    vi.mocked(api.adminUserDetail).mockResolvedValue(deletedDetail);
+    vi.mocked(api.adminRestoreUser).mockResolvedValue({ user: deletedDetail.user });
+
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+
+    const restoreButton = await screen.findByRole('button', { name: ru.admin.users.restore });
+    fireEvent.click(restoreButton);
+
+    await waitFor(() => {
+      expect(api.adminRestoreUser).toHaveBeenCalledWith('u1');
+    });
+  });
+
+  it('N5: reset и revoke требуют confirm (false — без вызова, true — вызов)', async () => {
+    vi.mocked(api.adminResetUserProgress).mockResolvedValue({ ok: true });
+    vi.mocked(api.adminRevokeUserSessions).mockResolvedValue(undefined);
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+    await screen.findByLabelText(ru.admin.users.deleteConfirmLabel);
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.resetProgress }));
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.revokeSessions }));
+    expect(api.adminResetUserProgress).not.toHaveBeenCalled();
+    expect(api.adminRevokeUserSessions).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.resetProgress }));
+    await waitFor(() => expect(api.adminResetUserProgress).toHaveBeenCalledWith('u1'));
+
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.revokeSessions }));
+    await waitFor(() => expect(api.adminRevokeUserSessions).toHaveBeenCalledWith('u1'));
+  });
+
+  it('N5: ошибка мутации показывает тост и не ломает список', async () => {
+    vi.mocked(api.adminPatchUser).mockRejectedValue(new Error('Сервер ответил ошибкой.'));
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+    await screen.findByLabelText(ru.admin.users.aliasLabel);
+
+    fireEvent.click(screen.getByRole('button', { name: ru.admin.users.saveFields }));
+
+    await waitFor(() => {
+      expect(
+        useAppStore.getState().toasts.some((toast) => toast.title === ru.toasts.adminError),
+      ).toBe(true);
+    });
+    // Список и карточка на месте.
+    expect(screen.getByText('alice')).toBeTruthy();
+    expect(screen.getByLabelText(ru.admin.users.aliasLabel)).toBeTruthy();
+  });
 });

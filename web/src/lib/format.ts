@@ -20,16 +20,32 @@ const relativeFormatter = new Intl.RelativeTimeFormat('ru-RU', { numeric: 'auto'
 
 export const EMPTY_DATE = '—';
 
+/**
+ * Парсит значение даты. Date-only строка `ГГГГ-ММ-ДД` — локальная дата:
+ * `new Date('2026-01-01')` дал бы UTC-полночь и в поясах минус мог бы
+ * показать предыдущий день. Полные ISO-строки парсится как раньше.
+ */
+export function parseLocalDate(value: string | number | Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (match) {
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+  }
+  return new Date(value);
+}
+
 export function formatDate(value?: string | number | Date | null): string {
   if (value === undefined || value === null || value === '') return EMPTY_DATE;
-  const date = value instanceof Date ? value : new Date(value);
+  const date = parseLocalDate(value);
   if (Number.isNaN(date.getTime())) return EMPTY_DATE;
   return dateFormatter.format(date);
 }
 
 export function formatDateTime(value?: string | number | Date | null): string {
   if (value === undefined || value === null || value === '') return EMPTY_DATE;
-  const date = value instanceof Date ? value : new Date(value);
+  const date = parseLocalDate(value);
   if (Number.isNaN(date.getTime())) return EMPTY_DATE;
   return dateTimeFormatter.format(date);
 }

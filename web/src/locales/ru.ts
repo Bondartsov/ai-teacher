@@ -602,6 +602,7 @@ export const ru = {
       title: 'Пользователи',
       lead: 'Аккаунты, псевдонимы и заметки хранителя. Видны только здесь.',
       searchPlaceholder: 'Поиск по логину или псевдониму…',
+      sortLabel: 'Сортировка',
       statusAllActive: 'Все активные',
       statusBlockedOnly: 'Заблокированные',
       statusDeletedOnly: 'Удалённые',

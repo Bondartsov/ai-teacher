@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   adminAchievements,
   adminBlockUser,
@@ -128,6 +128,9 @@ export function useAdminUsers(params: AdminUsersListParams) {
     queryKey: [...ADMIN_KEYS.users, params],
     queryFn: ({ signal }) => adminUsersList(params, signal),
     enabled,
+    // N2 волны 5: смена поиска/страницы не размонтирует список (и ввод
+    // не теряет фокус): предыдущие данные остаются до новых.
+    placeholderData: keepPreviousData,
     staleTime: 15_000,
     retry: false,
   });

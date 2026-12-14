@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { PublicUser } from '@skill-tree/shared';
-import { isApiError } from '@/lib/api';
+import { isApiError, setUnauthorizedHandler } from '@/lib/api';
 import { login as apiLogin, logout as apiLogout, me as apiMe, register as apiRegister } from '@/lib/auth';
 import { useAppStore } from './useAppStore';
 
@@ -74,3 +74,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     useAppStore.getState().resetForSignOut();
   },
 }));
+
+// N4 волны 5: 401 на аутентифицированном запросе (кроме exempt-путей входа)
+// означает протухшую сессию — сбрасываем auth и in-memory прогресс.
+// AdminShell после этого снова покажет TokenGate для admin-сессии.
+setUnauthorizedHandler(() => {
+  if (useAuthStore.getState().status !== 'authenticated') return;
+  useAuthStore.setState({ user: null, status: 'anonymous' });
+  useAppStore.getState().resetForSignOut();
+});
