@@ -11,7 +11,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import type { Config } from './config';
+import { DEFAULT_CORS_HOSTS, parseHostList, type Config } from './config';
 import type { Store } from './db';
 import { logError, logInfo, logWarn, logger } from './logger';
 import { registerAdminRoutes } from './routes/admin';
@@ -26,15 +26,13 @@ export interface AppContext {
   store: Store;
 }
 
-/** Разрешённые hostname для CORS: по умолчанию только локальные. */
-function readCorsHosts(): Set<string> {
-  const raw = process.env.CORS_HOSTS ?? 'localhost,127.0.0.1';
-  return new Set(
-    raw
-      .split(',')
-      .map((host) => host.trim().toLowerCase())
-      .filter(Boolean),
-  );
+/**
+ * Разрешённые hostname для CORS: из конфигурации (csrfOrigins), иначе —
+ * CORS_HOSTS/дефолт. Разбор и дефолт живут в config.ts, дубля литерала нет.
+ */
+function readCorsHosts(config: Config): Set<string> {
+  const hosts = config.csrfOrigins ?? parseHostList(process.env.CORS_HOSTS ?? DEFAULT_CORS_HOSTS);
+  return new Set(hosts);
 }
 
 /** Origin без хоста (curl, same-origin, `null`) разрешаем; прочие — только из списка. */
@@ -57,7 +55,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   }) as unknown as FastifyInstance;
 
   // localhost-only: не отражаем произвольный Origin. Хосты задаются через CORS_HOSTS.
-  const corsHosts = readCorsHosts();
+  const corsHosts = readCorsHosts(ctx.config);
   await app.register(cors, {
     origin: (origin, callback) => {
       if (isCorsOriginAllowed(origin, corsHosts)) {

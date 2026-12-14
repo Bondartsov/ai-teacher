@@ -198,6 +198,20 @@ describe('sessions', () => {
     expect(store.getSessionByHash('missing')).toBeUndefined();
   });
 
+  it('touchSessionLastSeen обновляет lastSeenAt и не задевает чужие хэши', () => {
+    const user = createUser({ login: 'Скользящая', loginNorm: 'скользящая' });
+    store.insertSession({
+      tokenHash: 'seen-hash',
+      userId: user.id,
+      expiresAt: FUTURE,
+      remember: false,
+    });
+
+    expect(store.touchSessionLastSeen('seen-hash', NOW)).toBe(1);
+    expect(store.listSessions(user.id)[0]?.lastSeenAt).toBe(NOW);
+    expect(store.touchSessionLastSeen('missing-hash', NOW)).toBe(0);
+  });
+
   it('revokeAllSessions не трогает чужие сессии, revokeSession идемпотентен', () => {
     const first = createUser({ login: 'Первый', loginNorm: 'первый' });
     const second = createUser({ login: 'Второй', loginNorm: 'второй' });

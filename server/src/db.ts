@@ -578,6 +578,8 @@ export interface Store {
   /** Сессия вместе с минимальными полями пользователя (роль, блокировка, удаление). */
   getSessionByHash(tokenHash: string): SessionWithUser | undefined;
   revokeSession(tokenHash: string, now?: string): number;
+  /** Сдвигает last_seen_at сессии (частая запись регулируется auth-слоем). */
+  touchSessionLastSeen(tokenHash: string, lastSeenAt: string): number;
   /** Отзывает только активные сессии указанного пользователя. */
   revokeAllSessions(userId: string, now?: string): number;
   listSessions(userId: string): SessionRecord[];
@@ -1259,6 +1261,12 @@ class SqliteStore implements Store {
       .run(now, tokenHash).changes;
   }
 
+  touchSessionLastSeen(tokenHash: string, lastSeenAt: string): number {
+    return this.statements
+      .get('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?')
+      .run(lastSeenAt, tokenHash).changes;
+  }
+
   revokeAllSessions(userId: string, now = new Date().toISOString()): number {
     const changes = this.statements
       .get('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
@@ -1385,9 +1393,10 @@ export function openStore(config: Config): Store {
     );
   }
 
-  // v4 → v5: перед применением схемы сохраняем копию файловой БД.
-  // Для ':memory:' копия не нужна (данные живут только в процессе).
-  if (currentVersion === 4 && config.dbFile !== ':memory:') {
+  // Любая существующая БД старой версии (v1..v4): перед применением схемы
+  // сохраняем копию. Свежая пустая БД (version 0) копии не требует,
+  // для ':memory:' копия невозможна и не нужна.
+  if (currentVersion > 0 && currentVersion < SCHEMA_VERSION && config.dbFile !== ':memory:') {
     backupSchemaBeforeMigration(db, config.dbFile, currentVersion);
   }
 

@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 /** Создаёт файл БД версии v4 с одной ветвью, узлом, достижением и прогрессом. */
-function createV4Database(dbFile: string): void {
+function createV4Database(dbFile: string, version = 4): void {
   const legacy = openSqlite(dbFile);
   legacy.exec(LEGACY_V4_DDL);
   legacy.exec(
@@ -103,7 +103,7 @@ function createV4Database(dbFile: string): void {
     `INSERT INTO progress (user_id, payload_json, updated_at)
      VALUES ('local', '${PROGRESS_JSON.replace(/'/g, "''")}', '${TS}')`,
   );
-  legacy.exec('PRAGMA user_version = 4');
+  legacy.exec(`PRAGMA user_version = ${version}`);
   legacy.close();
 }
 
@@ -126,6 +126,19 @@ describe('миграция схемы v4 → v5', () => {
         .map((row) => row.name);
       for (const name of ['users', 'sessions', 'quiz_attempts', 'activity_days']) {
         expect(tables).toContain(name);
+      }
+
+      const indexes = store.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .all<{ name: string }>()
+        .map((row) => row.name);
+      for (const name of [
+        'idx_sessions_user',
+        'idx_sessions_expires',
+        'idx_quiz_attempts_user_created',
+        'idx_quiz_attempts_user_node',
+      ]) {
+        expect(indexes).toContain(name);
       }
 
       expect(store.counts()).toEqual({
@@ -162,6 +175,30 @@ describe('миграция схемы v4 → v5', () => {
       expect(readdirSync(join(dir, 'backups'))).toHaveLength(1);
     } finally {
       restarted.close();
+    }
+  });
+
+  it('бэкапит существующую БД версии 3 перед миграцией', () => {
+    setLogLevel('silent');
+    const dir = mkdtempSync(join(tmpdir(), 'ai-teacher-schema-v3-'));
+    directories.push(dir);
+    const dbFile = join(dir, 'app.db');
+    createV4Database(dbFile, 3);
+
+    const store = openStore(makeConfig(dbFile));
+    try {
+      expect(Number(store.db.pragma('user_version', true))).toBe(5);
+      expect(store.counts()).toEqual({
+        branches: 1,
+        nodes: 1,
+        achievements: 1,
+        progress: 1,
+      });
+      const backups = readdirSync(join(dir, 'backups'));
+      expect(backups).toHaveLength(1);
+      expect(backups[0]).toMatch(/^app-v3-\d{2}\.\d{2}\.\d{4}-\d{6}\.db$/);
+    } finally {
+      store.close();
     }
   });
 

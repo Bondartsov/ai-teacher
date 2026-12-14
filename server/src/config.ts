@@ -45,11 +45,14 @@ export interface Config {
   warnings: string[];
 }
 
-/** Разрешённые hostname по умолчанию: только локальные (как в CORS-плагине). */
-const DEFAULT_CORS_HOSTS = 'localhost,127.0.0.1';
+/**
+ * Разрешённые hostname по умолчанию: только локальные.
+ * Единый источник дефолта для config (csrfOrigins) и CORS-плагина (app.ts).
+ */
+export const DEFAULT_CORS_HOSTS = 'localhost,127.0.0.1';
 
 /** Разбор списка hostname: тот же формат, что и в CORS (запятые, trim, lower). */
-function parseHostList(raw: string): string[] {
+export function parseHostList(raw: string): string[] {
   return raw
     .split(',')
     .map((host) => host.trim().toLowerCase())
