@@ -91,6 +91,36 @@ describe('claim при hydrate', () => {
     expect(useAppStore.getState().hydrated).toBe(true);
   });
 
+  it('N4: сетевой/500 сбой claim — флаг НЕ ставится, легаси цел, следующий hydrate повторяет claim', async () => {
+    window.localStorage.setItem(
+      'st:progress-mirror',
+      JSON.stringify(progressWith({ completedNodes: ['legacy-node'] })),
+    );
+    window.localStorage.setItem('st:visits', JSON.stringify(['2026-01-01']));
+    vi.mocked(claimProgress).mockRejectedValueOnce(
+      new ApiError('Сервер ответил ошибкой.', { status: 500, code: 'internal_error' }),
+    );
+
+    await useAppStore.getState().hydrate('claim-fail-user');
+    expect(claimProgress).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('st:claim-done:claim-fail-user')).toBeNull();
+    expect(window.localStorage.getItem('st:progress-mirror')).not.toBeNull();
+    expect(window.localStorage.getItem('st:visits')).not.toBeNull();
+    // Hydrate при этом завершился обычным GET progress — UI не заблокирован.
+    expect(useAppStore.getState().hydrated).toBe(true);
+
+    // Следующий hydrate (например, следующий вход) повторяет claim.
+    vi.mocked(claimProgress).mockResolvedValueOnce({
+      claimed: true,
+      progress: progressWith({ completedNodes: ['legacy-node'] }),
+    });
+    useAppStore.setState({ hydrated: false });
+    await useAppStore.getState().hydrate('claim-fail-user', { force: true });
+    expect(claimProgress).toHaveBeenCalledTimes(2);
+    expect(window.localStorage.getItem('st:claim-done:claim-fail-user')).toBe('1');
+    expect(window.localStorage.getItem('st:progress-mirror')).toBeNull();
+  });
+
   it('pending пользователя A не уходит в B: B идёт в GET progress, pending A цел', async () => {
     writePending('store-user-a', progressWith({ notes: { n1: 'чужой pending' } }), 5);
 

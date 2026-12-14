@@ -121,11 +121,15 @@ export function authErrorMessage(error: unknown): string {
 }
 
 /**
- * Безопасный returnTo после входа: только локальный путь с одного '/',
- * без '//' (open-redirect на внешний хост недопустим).
+ * Безопасный returnTo после входа: только локальный путь с одного '/'.
+ * Отклоняем '//host', '/\host' и любой обратный слеш: браузеры трактуют
+ * их как внешний URL (open-redirect недопустим).
  */
+const UNSAFE_RETURN_PREFIX = /^\/[\/\\]/;
+
 export function safeReturnTo(value: string | null | undefined): string {
   if (typeof value !== 'string' || value === '') return '/';
-  if (!value.startsWith('/') || value.startsWith('//')) return '/';
+  if (value.includes('\\') || UNSAFE_RETURN_PREFIX.test(value)) return '/';
+  if (!value.startsWith('/')) return '/';
   return value;
 }

@@ -111,6 +111,8 @@ interface AppState {
   toasts: Toast[];
 
   hydrate: (userId: string, options?: { force?: boolean }) => Promise<void>;
+  /** Сброс прогресса при выходе: прогресс пуст, текущего пользователя нет. */
+  resetForSignOut: () => void;
   reloadProgress: () => Promise<void>;
   retrySave: () => void;
 
@@ -140,7 +142,9 @@ export const useAppStore = create<AppState>((set, get) => {
   let flushing = false;
   let seq = 0;
   let currentUserId: string | null = null;
-  let claimInFlight: Promise<void> | null = null;
+  // Claim в полёте — по userId: hydrate другого пользователя не должен
+  // подхватить чужой промис (N5 волны 4).
+  const claimInFlightByUser = new Map<string, Promise<void>>();
 
   const flush = async (): Promise<void> => {
     if (flushing) return;
@@ -213,7 +217,8 @@ export const useAppStore = create<AppState>((set, get) => {
    * Payload в лог не попадает: только код ошибки и userId.
    */
   const runClaimIfNeeded = (userId: string): Promise<void> => {
-    if (claimInFlight) return claimInFlight;
+    const existing = claimInFlightByUser.get(userId);
+    if (existing) return existing;
     const promise = (async (): Promise<void> => {
       if (hasClaimDone(userId)) return;
       const legacyPending = readLegacyPending();
@@ -243,11 +248,11 @@ export const useAppStore = create<AppState>((set, get) => {
       clearLegacyMirror();
       clearLegacyVisits();
     })();
-    claimInFlight = promise;
+    claimInFlightByUser.set(userId, promise);
     // Очистка — на внешнем промисе: синхронный return в async-функции выше
-    // иначе выполнился бы до присваивания и оставил флаг залипшим.
+    // иначе выполнился бы до присваивания и оставил запись залипшей.
     void promise.finally(() => {
-      if (claimInFlight === promise) claimInFlight = null;
+      if (claimInFlightByUser.get(userId) === promise) claimInFlightByUser.delete(userId);
     });
     return promise;
   };
@@ -265,6 +270,28 @@ export const useAppStore = create<AppState>((set, get) => {
     mobileView: 'map',
     adminToken: readAdminToken(),
     toasts: [],
+
+    resetForSignOut: () => {
+      // Защита в глубину при logout: in-memory прогресс сбрасываем сразу,
+      // до навигации вызывающего. Ключи localStorage не трогаем (pending
+      // пользователя останется под своим ключом для следующего входа).
+      if (saveTimer !== null) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      queued = null;
+      queuedUserId = null;
+      seq = 0;
+      currentUserId = null;
+      claimInFlightByUser.clear();
+      set({
+        progress: emptyProgressState(),
+        hydrated: false,
+        hydrating: false,
+        sync: 'idle',
+        selectedNodeId: null,
+      });
+    },
 
     hydrate: async (userId: string, options?: { force?: boolean }) => {
       const switched = currentUserId !== userId;

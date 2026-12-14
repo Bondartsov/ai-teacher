@@ -2,7 +2,6 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity,
   ArrowUpRight,
   Award,
   Database,
@@ -14,11 +13,13 @@ import {
   LayoutDashboard,
   LogOut,
   ShieldCheck,
+  Users,
   Waypoints,
 } from 'lucide-react';
 import { ru } from '@/locales/ru';
 import { adminVerify, errorMessage, getTreeFull, isApiError } from '@/lib/api';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { ToastHost } from '@/components/ToastHost';
 import { confirmLeaveDirty } from './dirtyGuard';
 import { ADMIN_KEYS } from './hooks';
@@ -31,7 +32,7 @@ const NAV = [
   { to: '/admin/achievements', label: ru.admin.nav.achievements, icon: Award, end: false },
   { to: '/admin/validate', label: ru.admin.nav.validate, icon: ShieldCheck, end: false },
   { to: '/admin/data', label: ru.admin.nav.data, icon: Database, end: false },
-  { to: '/admin/progress', label: ru.admin.nav.progress, icon: Activity, end: false },
+  { to: '/admin/users', label: ru.admin.nav.progress, icon: Users, end: false },
 ] as const;
 
 function TokenGate() {
@@ -149,6 +150,10 @@ function TokenGate() {
 export function AdminShell() {
   const adminToken = useAppStore((state) => state.adminToken);
   const logoutAdmin = useAppStore((state) => state.logoutAdmin);
+  const authUser = useAuthStore((state) => state.user);
+  // Волна 5: оболочка открывается и по admin-сессии (cookie), без токена.
+  // Обычный пользователь/аноним по-прежнему видит TokenGate.
+  const sessionAdmin = authUser?.role === 'admin';
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [authError, setAuthError] = useState<string | null>(null);
@@ -183,7 +188,7 @@ export function AdminShell() {
     if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
   };
 
-  if (!adminToken) {
+  if (!adminToken && !sessionAdmin) {
     return (
       <>
         <TokenGate />
@@ -216,10 +221,13 @@ export function AdminShell() {
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {ru.nav.tree}
           </Link>
-          <button type="button" onClick={handleLogout} className="btn btn-sm border-[color:var(--line-strong)]">
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            {ru.admin.tokenLogout}
-          </button>
+          {/* Кнопка выхода из токена: при входе по сессии logout — в Layout. */}
+          {adminToken ? (
+            <button type="button" onClick={handleLogout} className="btn btn-sm border-[color:var(--line-strong)]">
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              {ru.admin.tokenLogout}
+            </button>
+          ) : null}
         </div>
 
         <nav className="shell flex gap-1 overflow-x-auto pb-2 lg:hidden" aria-label={ru.admin.title}>

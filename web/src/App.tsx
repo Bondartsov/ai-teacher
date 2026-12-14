@@ -23,7 +23,7 @@ import { TextsAdmin } from '@/admin/TextsAdmin';
 import { AchievementsAdmin } from '@/admin/AchievementsAdmin';
 import { ValidateAdmin } from '@/admin/ValidateAdmin';
 import { DataAdmin } from '@/admin/DataAdmin';
-import { ProgressAdmin } from '@/admin/ProgressAdmin';
+import { UsersAdmin } from '@/admin/UsersAdmin';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -94,7 +94,9 @@ export function App() {
               <Route path="achievements" element={<AchievementsAdmin />} />
               <Route path="validate" element={<ValidateAdmin />} />
               <Route path="data" element={<DataAdmin />} />
-              <Route path="progress" element={<ProgressAdmin />} />
+              <Route path="users" element={<UsersAdmin />} />
+              {/* Алиас старой закладки: /admin/progress ведёт туда же. */}
+              <Route path="progress" element={<UsersAdmin />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

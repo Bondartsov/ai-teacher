@@ -1,4 +1,10 @@
 import { emptyProgress } from '@skill-tree/shared';
+import type {
+  ActivityDayRecord,
+  AdminUser,
+  QuizAttemptRecord,
+  UserStats,
+} from '@skill-tree/shared';
 import { readAdminToken } from './adminToken';
 import { ru } from '@/locales/ru';
 import {
@@ -148,7 +154,18 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   // для запросов по админ-токену заголовок безвреден.
   if (method !== 'GET') headers['X-Requested-With'] = 'fetch';
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (options.admin) headers['X-Admin-Token'] = options.tokenOverride?.trim() || requireAdminToken();
+  if (options.admin) {
+    if (options.tokenOverride !== undefined) {
+      // Первичная проверка токена (TokenGate): токен обязателен в заголовке.
+      headers['X-Admin-Token'] = options.tokenOverride.trim() || requireAdminToken();
+    } else {
+      // Обычный админ-запрос: токен добавляем, если он есть (sessionStorage);
+      // без токена запрос идёт по cookie admin-сессии (волна 5), сервер
+      // сам решает по adminGuard. Пустой токен не требуем и не шлём.
+      const token = readAdminToken();
+      if (token) headers['X-Admin-Token'] = token;
+    }
+  }
 
   try {
     const response = await fetch(path, {
@@ -796,4 +813,126 @@ export async function adminResetProgress(): Promise<void> {
 
 export async function adminProgress(signal?: AbortSignal): Promise<AdminProgressRecord[]> {
   return normalizeAdminProgress(await request<unknown>('/api/admin/progress', { admin: true, signal }));
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Админка пользователей (волна 5): формы ответов — серверные
+   из routes/admin-users.ts, без домыслов.
+   ───────────────────────────────────────────────────────────── */
+
+/** Плоская строка списка: AdminUser + вычисленные сервером счётчики. */
+export interface AdminUserListItem extends AdminUser {
+  xp: number;
+  level: number;
+  completedCount: number;
+  attemptsCount: number;
+  lastActivityDay: string | null;
+}
+
+export interface AdminUsersListParams {
+  query?: string;
+  sort?: 'login' | 'createdAt' | 'lastLoginAt' | 'xp' | 'completedCount';
+  order?: 'asc' | 'desc';
+  page?: number;
+  limit?: number;
+  status?: 'active' | 'blocked' | 'deleted' | 'all';
+}
+
+export interface AdminUsersListResponse {
+  items: AdminUserListItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AdminUserDetail {
+  user: AdminUser;
+  stats: UserStats;
+  progress: ProgressPayload;
+  attempts: QuizAttemptRecord[];
+  activity: ActivityDayRecord[];
+}
+
+export async function adminUsersList(
+  params: AdminUsersListParams = {},
+  signal?: AbortSignal,
+): Promise<AdminUsersListResponse> {
+  const query = new URLSearchParams();
+  if (params.query?.trim()) query.set('query', params.query.trim());
+  if (params.status) query.set('status', params.status);
+  if (params.sort) query.set('sort', params.sort);
+  if (params.order) query.set('order', params.order);
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return request<AdminUsersListResponse>(`/api/admin/users${suffix}`, { admin: true, signal });
+}
+
+export async function adminUserDetail(id: string, signal?: AbortSignal): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    admin: true,
+    signal,
+  });
+}
+
+export async function adminPatchUser(
+  id: string,
+  patch: { adminAlias?: string; adminNote?: string },
+): Promise<{ user: AdminUser }> {
+  return request<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    admin: true,
+  });
+}
+
+export async function adminBlockUser(id: string): Promise<{ user: AdminUser }> {
+  return request<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(id)}/block`, {
+    method: 'POST',
+    body: {},
+    admin: true,
+  });
+}
+
+export async function adminUnblockUser(id: string): Promise<{ user: AdminUser }> {
+  return request<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(id)}/unblock`, {
+    method: 'POST',
+    body: {},
+    admin: true,
+  });
+}
+
+export async function adminDeleteUser(
+  id: string,
+  confirmLogin: string,
+): Promise<{ user: AdminUser }> {
+  return request<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    body: { confirmLogin },
+    admin: true,
+  });
+}
+
+export async function adminRestoreUser(id: string): Promise<{ user: AdminUser }> {
+  return request<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+    body: {},
+    admin: true,
+  });
+}
+
+export async function adminResetUserProgress(id: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(id)}/reset-progress`, {
+    method: 'POST',
+    body: {},
+    admin: true,
+  });
+}
+
+export async function adminRevokeUserSessions(id: string): Promise<void> {
+  await request<void>(`/api/admin/users/${encodeURIComponent(id)}/revoke-sessions`, {
+    method: 'POST',
+    body: {},
+    admin: true,
+  });
 }

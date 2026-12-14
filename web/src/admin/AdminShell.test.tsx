@@ -13,7 +13,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api';
+import { ru } from '@/locales/ru';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { AdminShell } from './AdminShell';
 import { setDirty } from './dirtyGuard';
 
@@ -30,6 +32,7 @@ const TREE = { branches: [], nodes: [], achievements: [], quizPassThreshold: 80 
 
 beforeEach(() => {
   useAppStore.setState({ adminToken: 'test-token', toasts: [] });
+  useAuthStore.setState({ user: null, status: 'anonymous' });
   vi.mocked(api.getTreeFull).mockResolvedValue(TREE);
   setDirty(false);
 });
@@ -37,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setDirty(false);
+  useAuthStore.setState({ user: null, status: 'loading' });
   vi.restoreAllMocks();
 });
 
@@ -72,5 +76,31 @@ describe('AdminShell', () => {
     confirmSpy.mockReturnValue(true);
     fireEvent.click(nodesLink);
     await screen.findByText('страница узлов');
+  });
+
+  it('admin-сессия без токена открывает оболочку (TokenGate не показывается)', async () => {
+    useAppStore.setState({ adminToken: '' });
+    useAuthStore.setState({
+      user: { id: 'a1', login: 'root', role: 'admin', createdAt: '2026-01-01T00:00:00.000Z' },
+      status: 'authenticated',
+    });
+
+    renderShell();
+
+    expect(await screen.findByText('дашборд')).toBeTruthy();
+    expect(screen.queryByLabelText(ru.admin.tokenLabel)).toBeNull();
+  });
+
+  it('обычный пользователь без токена видит TokenGate', async () => {
+    useAppStore.setState({ adminToken: '' });
+    useAuthStore.setState({
+      user: { id: 'u1', login: 'plain', role: 'user', createdAt: '2026-01-01T00:00:00.000Z' },
+      status: 'authenticated',
+    });
+
+    renderShell();
+
+    expect(await screen.findByLabelText(ru.admin.tokenLabel)).toBeTruthy();
+    expect(screen.queryByText('дашборд')).toBeNull();
   });
 });

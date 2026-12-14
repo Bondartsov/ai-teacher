@@ -326,8 +326,8 @@ export function Profile() {
               <table className="settings-table">
                 <thead>
                   <tr>
-                    <th>{ru.profile.tableBranch}</th>
-                    <th>{ru.profile.averageScore}</th>
+                    <th>{ru.profile.attemptNode}</th>
+                    <th>{ru.profile.attemptScore}</th>
                     <th>{ru.common.status}</th>
                     <th>{ru.common.date}</th>
                   </tr>

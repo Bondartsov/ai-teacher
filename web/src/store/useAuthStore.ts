@@ -11,7 +11,7 @@ interface AuthState {
   status: AuthStatus;
   bootstrap: () => Promise<void>;
   signIn: (login: string, password: string, remember?: boolean) => Promise<PublicUser>;
-  signUp: (login: string, password: string) => Promise<PublicUser>;
+  signUp: (login: string, password: string, remember?: boolean) => Promise<PublicUser>;
   signOut: () => Promise<void>;
 }
 
@@ -53,8 +53,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     return response.user;
   },
 
-  signUp: async (loginName, password) => {
-    const response = await apiRegister(loginName, password);
+  signUp: async (loginName, password, remember) => {
+    const response = await apiRegister(loginName, password, remember);
     set({ user: response.user, status: 'authenticated' });
     void useAppStore.getState().hydrate(response.user.id, { force: true });
     return response.user;
@@ -68,7 +68,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       logAuthProblem('auth.logout_failed', error);
     }
     // Только auth store: ключи localStorage не удаляем (pending останется
-    // под своим userId), queryClient чистит вызывающий Layout.
+    // под своим userId), queryClient чистит вызывающий Layout. In-memory
+    // прогресс сбрасываем сразу — защита в глубину до навигации Layout.
     set({ user: null, status: 'anonymous' });
+    useAppStore.getState().resetForSignOut();
   },
 }));
