@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check, CircleHelp, Lock, Sparkles } from 'lucide-react';
 import { ru } from '@/locales/ru';
 import { errorMessage, getNode, isApiError } from '@/lib/api';
+import { recordQuizAttempt } from '@/lib/auth';
 import { formatNumber } from '@/lib/format';
 import {
   computeLevel,
@@ -199,6 +200,15 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
     (score: number) => {
       if (!node) return;
       recordQuiz(node.id, score);
+      // Серверная попытка — fire-and-forget: локальный прогресс не блокируем,
+      // ошибка только в structured log без содержимого квиза.
+      void recordQuizAttempt(node.id, score).catch((error: unknown) => {
+        log('warn', 'quiz.attempt_record_failed', {
+          nodeId: node.id,
+          score,
+          code: isApiError(error) ? error.code : 'UNKNOWN',
+        });
+      });
       if (!completed) {
         completeNow();
       }

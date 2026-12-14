@@ -596,3 +596,84 @@ describe('self-guards по сессии', () => {
     expect(record?.login).toBe('Smoke-User');
   });
 });
+
+describe('nit-фиксы волны 3 (N5) и trim заметки (N1)', () => {
+  it('невалидная сортировка ?sort=bogus → 400', async () => {
+    const response = await getUsers(ADMIN_HEADERS, '?sort=bogus');
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('validation_failed');
+  });
+
+  it('alias 65 символов и note 2001 символ → 400, значения не изменились', async () => {
+    const target = store.createUser({
+      login: 'limits-user',
+      loginNorm: 'limits-user',
+      passwordHash: credentialHash,
+    });
+    const longAlias = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${target.id}`,
+      headers: ADMIN_HEADERS,
+      payload: { adminAlias: 'a'.repeat(65) },
+    });
+    expect(longAlias.statusCode).toBe(400);
+
+    const longNote = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${target.id}`,
+      headers: ADMIN_HEADERS,
+      payload: { adminNote: 'н'.repeat(2001) },
+    });
+    expect(longNote.statusCode).toBe(400);
+    const record = store.findUserById(target.id);
+    expect(record?.adminAlias).toBeNull();
+    expect(record?.adminNote).toBeNull();
+  });
+
+  it('N1: adminNote тримится так же, как alias', async () => {
+    const target = store.createUser({
+      login: 'note-trim',
+      loginNorm: 'note-trim',
+      passwordHash: credentialHash,
+    });
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${target.id}`,
+      headers: ADMIN_HEADERS,
+      payload: { adminAlias: '  Alias  ', adminNote: '  заметка с краями  ' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().user.adminAlias).toBe('Alias');
+    expect(response.json().user.adminNote).toBe('заметка с краями');
+  });
+
+  it('N2: activeSessionsCount после одного логина = 1 (только активные)', async () => {
+    const target = await makeSessionUser('Sessions-Count');
+
+    const list = await getUsers(ADMIN_HEADERS, '?query=sessions-count');
+    expect(list.json().items[0].activeSessionsCount).toBe(1);
+
+    // Вторая сессия того же пользователя — счётчик растёт, после revoke падает.
+    await loginHttp('Sessions-Count');
+    const afterSecond = await getUsers(ADMIN_HEADERS, '?query=sessions-count');
+    expect(afterSecond.json().items[0].activeSessionsCount).toBe(2);
+
+    const card = await app.inject({
+      method: 'GET',
+      url: `/api/admin/users/${target.user.id}`,
+      headers: ADMIN_HEADERS,
+    });
+    expect(card.json().user.activeSessionsCount).toBe(2);
+    expect(card.json().user).not.toHaveProperty('sessionsCount');
+  });
+
+  it('GET /api/tree/full с admin-сессией → 200 (дерево/видимость черновиков по сессии)', async () => {
+    const admin = await makeAdminSession('Tree-Admin');
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/tree/full',
+      headers: { cookie: admin.cookie },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+});

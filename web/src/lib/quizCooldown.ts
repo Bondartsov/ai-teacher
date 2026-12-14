@@ -1,8 +1,19 @@
-/** Кулдаун квиза — 30 секунд после провала, в localStorage. */
+/**
+ * Кулдаун квиза — 30 секунд после провала, в localStorage по пользователю:
+ * `st:quiz-cooldown:<userId>:<nodeId>`, скип — аналогично (волна 4).
+ */
 
-const PREFIX = 'st:quiz-cooldown:';
+const COOLDOWN_PREFIX = 'st:quiz-cooldown:';
 const SKIP_PREFIX = 'st:quiz-skip:';
 export const QUIZ_COOLDOWN_SECONDS = 30;
+
+function cooldownKey(userId: string, nodeId: string): string {
+  return `${COOLDOWN_PREFIX}${userId}:${nodeId}`;
+}
+
+function skipKey(userId: string, nodeId: string): string {
+  return `${SKIP_PREFIX}${userId}:${nodeId}`;
+}
 
 function readNumber(key: string): number {
   try {
@@ -23,19 +34,19 @@ function writeNumber(key: string, value: number): void {
   }
 }
 
-export function getCooldownUntil(nodeId: string): number {
-  return readNumber(`${PREFIX}${nodeId}`);
+export function getCooldownUntil(userId: string, nodeId: string): number {
+  return readNumber(cooldownKey(userId, nodeId));
 }
 
-export function startCooldown(nodeId: string, seconds = QUIZ_COOLDOWN_SECONDS): number {
+export function startCooldown(userId: string, nodeId: string, seconds = QUIZ_COOLDOWN_SECONDS): number {
   const until = Date.now() + seconds * 1000;
-  writeNumber(`${PREFIX}${nodeId}`, until);
+  writeNumber(cooldownKey(userId, nodeId), until);
   return until;
 }
 
-export function clearCooldown(nodeId: string): void {
+export function clearCooldown(userId: string, nodeId: string): void {
   try {
-    localStorage.removeItem(`${PREFIX}${nodeId}`);
+    localStorage.removeItem(cooldownKey(userId, nodeId));
   } catch {
     // ignore
   }
@@ -45,12 +56,11 @@ export function secondsLeft(until: number): number {
   return Math.max(0, Math.ceil((until - Date.now()) / 1000));
 }
 
-/** Пассивка «скип одного вопроса»: Этап 4. Ключ уже зарезервирован. */
-export function hasDailySkip(nodeId: string): boolean {
-  const key = `${SKIP_PREFIX}${nodeId}`;
+/** Пассивка «скип одного вопроса»: ключ по пользователю и узлу. */
+export function hasDailySkip(userId: string, nodeId: string): boolean {
   const today = new Date().toISOString().slice(0, 10);
   try {
-    return localStorage.getItem(key) === today;
+    return localStorage.getItem(skipKey(userId, nodeId)) === today;
   } catch {
     return false;
   }

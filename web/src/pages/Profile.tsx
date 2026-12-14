@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Award,
   CalendarDays,
@@ -23,8 +24,10 @@ import {
   skillPoints,
   totalXp,
 } from '@/lib/progression';
-import { buildHeatmap, clearVisits, getVisits } from '@/lib/visits';
+import { getMyStats, listMyAttempts } from '@/lib/auth';
+import { buildHeatmapFromDays, clearVisits, getVisits } from '@/lib/visits';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useTree } from '@/hooks/useTree';
 import { BranchIcon } from '@/components/BranchIcon';
 
@@ -41,23 +44,47 @@ export function Profile() {
   const { data } = useTree();
   const progress = useAppStore((state) => state.progress);
   const markAchievementsSeen = useAppStore((state) => state.markAchievementsSeen);
-  const [visits, setVisits] = useState(() => getVisits());
+  const user = useAuthStore((state) => state.user);
+  const userId = user?.id ?? '';
+  const [visits, setVisits] = useState<string[]>(() => (userId ? getVisits(userId) : []));
+
+  // Сервер — источник правды (волна 4); локальные вычисления остаются
+  // мгновенным отображением до загрузки stats/pops.
+  const statsQuery = useQuery({
+    queryKey: ['me', 'stats'],
+    queryFn: ({ signal }) => getMyStats(signal),
+    enabled: Boolean(user),
+  });
+  const attemptsQuery = useQuery({
+    queryKey: ['me', 'attempts'],
+    queryFn: ({ signal }) => listMyAttempts(50, signal),
+    enabled: Boolean(user),
+  });
+  const serverStats = statsQuery.data;
+
+  useEffect(() => {
+    setVisits(userId ? getVisits(userId) : []);
+  }, [userId]);
 
   const nodes = data?.nodes ?? [];
   const branches = data?.branches ?? [];
   const completed = progress.completedNodes;
-  const xp = totalXp(nodes, completed);
+  const xp = serverStats?.xp ?? totalXp(nodes, completed);
   const levelInfo = levelProgress(xp);
-  const level = computeLevel(xp);
+  const level = serverStats?.level ?? computeLevel(xp);
   const sp = skillPoints(level, progress.spentSkillPoints);
-  const quizCount = Object.keys(progress.quizPassed).length;
+  const quizCount = serverStats
+    ? Object.keys(serverStats.bestScores).length
+    : Object.keys(progress.quizPassed).length;
   const achievements = useMemo(() => deriveAchievements(progress, nodes, level), [progress, nodes, level]);
   const unseen = achievements.filter((item) => item.earned && !item.seen);
-  const heatmap = useMemo(() => buildHeatmap(12), [visits]);
+  const heatmapDays = serverStats ? serverStats.activity.map((row) => row.day) : visits;
+  const heatmap = useMemo(() => buildHeatmapFromDays(heatmapDays, 12), [heatmapDays]);
+  const nodeTitle = (nodeId: string) => nodes.find((node) => node.id === nodeId)?.title ?? nodeId;
 
   const handleResetVisits = () => {
     if (!window.confirm(ru.profile.resetLocalConfirm)) return;
-    clearVisits();
+    if (userId) clearVisits(userId);
     setVisits([]);
   };
 
@@ -70,6 +97,35 @@ export function Profile() {
             <h1>{ru.profile.title}</h1>
             <p className="lead">{ru.profile.lead}</p>
           </header>
+
+          {user ? (
+            <section className="panel" style={{ padding: '18px 20px', marginBottom: 16 }} aria-label={ru.profile.account}>
+              <div className="panel-head">
+                <h2 className="panel-title">{ru.profile.account}</h2>
+              </div>
+              <div className="grid-2" style={{ display: 'grid', gap: 8 }}>
+                <p className="meta">
+                  {ru.profile.accountLogin}: <span style={{ color: 'var(--ds-fg)' }}>{user.login}</span>
+                </p>
+                <p className="meta">
+                  {ru.profile.accountRole}:{' '}
+                  <span style={{ color: 'var(--ds-fg)' }}>
+                    {user.role === 'admin' ? ru.profile.roleAdmin : ru.profile.roleUser}
+                  </span>
+                </p>
+                <p className="meta">
+                  {ru.profile.registeredAt}: {formatDate(serverStats?.registeredAt ?? user.createdAt)}
+                </p>
+                <p className="meta">
+                  {ru.profile.attemptsCount}: {serverStats?.attemptsCount ?? '—'} ·{' '}
+                  {ru.profile.averageScore}:{' '}
+                  {serverStats?.averageScore === null || serverStats?.averageScore === undefined
+                    ? '—'
+                    : serverStats.averageScore}
+                </p>
+              </div>
+            </section>
+          ) : null}
 
           <div className="grid-4">
             <div className="panel" style={{ padding: '18px 20px' }}>
@@ -115,6 +171,7 @@ export function Profile() {
               </p>
               <p className="meta" style={{ marginTop: 8 }}>
                 {ru.profile.quizzes}: {quizCount}
+                {serverStats ? ` · ${ru.profile.bestScores}: ${Object.keys(serverStats.bestScores).length}` : ''}
               </p>
             </div>
           </div>
@@ -222,7 +279,7 @@ export function Profile() {
               <div
                 style={{ display: 'inline-flex', gap: 4 }}
                 role="img"
-                aria-label={`${ru.profile.activity}: ${visits.length}`}
+                aria-label={`${ru.profile.activity}: ${heatmapDays.length}`}
               >
                 {heatmap.map((week, weekIndex) => (
                   <div key={weekIndex} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -255,6 +312,43 @@ export function Profile() {
               {ru.common.date}: {formatDate(new Date())}
             </p>
           </section>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container">
+          <div className="section-head" style={{ maxWidth: 'none' }}>
+            <p className="eyebrow">{ru.profile.eyebrow}</p>
+            <h2 style={{ marginTop: 12 }}>{ru.profile.attemptsHistory}</h2>
+          </div>
+          <div className="panel" style={{ marginTop: 26, padding: 0, overflowX: 'auto' }}>
+            {attemptsQuery.data && attemptsQuery.data.attempts.length > 0 ? (
+              <table className="settings-table">
+                <thead>
+                  <tr>
+                    <th>{ru.profile.tableBranch}</th>
+                    <th>{ru.profile.averageScore}</th>
+                    <th>{ru.common.status}</th>
+                    <th>{ru.common.date}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attemptsQuery.data.attempts.map((attempt) => (
+                    <tr key={attempt.id}>
+                      <td>{nodeTitle(attempt.nodeId)}</td>
+                      <td className="num">{attempt.score}</td>
+                      <td>{attempt.passed ? ru.profile.attemptPassed : ru.profile.attemptFailed}</td>
+                      <td className="num">{formatDateTime(attempt.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="meta" style={{ padding: 18 }}>
+                {ru.profile.noAttempts}
+              </p>
+            )}
+          </div>
         </div>
       </section>
 

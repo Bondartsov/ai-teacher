@@ -172,6 +172,11 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
         bestScores: ctx.store.bestQuizScores(userId),
         activeDays: days.length,
         lastActivityDay: days.length === 0 ? null : (days[days.length - 1]?.day ?? null),
+        activity: days.map((row) => ({
+          day: row.day,
+          xpGained: row.xpGained,
+          nodesCompleted: row.nodesCompleted,
+        })),
         registeredAt: user.createdAt,
         lastLoginAt: user.lastLoginAt,
       };

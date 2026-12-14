@@ -1,9 +1,16 @@
 import { create } from 'zustand';
 import { emptyProgress } from '@skill-tree/shared';
-import { getProgress, putProgress } from '@/lib/api';
+import { getProgress, putProgress, isApiError } from '@/lib/api';
+import { claimProgress } from '@/lib/auth';
 import { clearAdminToken, readAdminToken, writeAdminToken } from '@/lib/adminToken';
-import { recordVisit } from '@/lib/visits';
-import { clearPending, readPending, writePending } from './pendingSave';
+import { clearLegacyVisits, getLegacyVisits, recordVisit } from '@/lib/visits';
+import {
+  clearLegacyPending,
+  clearPending,
+  readLegacyPending,
+  readPending,
+  writePending,
+} from './pendingSave';
 import type {
   MobileView,
   ProgressPayload,
@@ -12,13 +19,21 @@ import type {
   TreeNode,
 } from '@/lib/types';
 
-const MIRROR_KEY = 'st:progress-mirror';
+const LEGACY_MIRROR_KEY = 'st:progress-mirror';
+const CLAIM_DONE_PREFIX = 'st:claim-done:';
 const SAVE_DEBOUNCE_MS = 500;
 
-function readMirror(): ProgressPayload | null {
+function mirrorKeyForUser(userId: string): string {
+  return `st:progress-mirror:${userId}`;
+}
+
+function claimDoneKeyForUser(userId: string): string {
+  return `${CLAIM_DONE_PREFIX}${userId}`;
+}
+
+function normalizeMirror(raw: string | null): ProgressPayload | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(MIRROR_KEY);
-    if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
     const base = emptyProgress() as unknown as ProgressPayload;
@@ -28,18 +43,59 @@ function readMirror(): ProgressPayload | null {
   }
 }
 
-function writeMirror(progress: ProgressPayload): void {
+function readMirror(userId: string): ProgressPayload | null {
+  try {
+    return normalizeMirror(localStorage.getItem(mirrorKeyForUser(userId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeMirror(userId: string, progress: ProgressPayload): void {
   try {
     // Зеркало хранит весь прогресс, включая заметки узлов: это localStorage,
-    // а не лог. Админ-токен в него не попадает.
-    localStorage.setItem(MIRROR_KEY, JSON.stringify(progress));
+    // а не лог. Админ-токен и токен сессии в него не попадают никогда.
+    localStorage.setItem(mirrorKeyForUser(userId), JSON.stringify(progress));
   } catch {
     // Хранилище переполнено/недоступно — сервер остаётся источником истины.
   }
 }
 
-function initialProgress(): ProgressPayload {
-  return (readMirror() ?? (emptyProgress() as unknown as ProgressPayload)) as ProgressPayload;
+/** Легаси-зеркало без суффикса — только источник claim. */
+function readLegacyMirror(): ProgressPayload | null {
+  try {
+    return normalizeMirror(localStorage.getItem(LEGACY_MIRROR_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function clearLegacyMirror(): void {
+  try {
+    localStorage.removeItem(LEGACY_MIRROR_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function hasClaimDone(userId: string): boolean {
+  try {
+    return localStorage.getItem(claimDoneKeyForUser(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markClaimDone(userId: string): void {
+  try {
+    localStorage.setItem(claimDoneKeyForUser(userId), '1');
+  } catch {
+    // ignore
+  }
+}
+
+function emptyProgressState(): ProgressPayload {
+  return emptyProgress() as unknown as ProgressPayload;
 }
 
 interface AppState {
@@ -54,7 +110,7 @@ interface AppState {
   adminToken: string;
   toasts: Toast[];
 
-  hydrate: () => Promise<void>;
+  hydrate: (userId: string, options?: { force?: boolean }) => Promise<void>;
   reloadProgress: () => Promise<void>;
   retrySave: () => void;
 
@@ -80,27 +136,31 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => {
   let saveTimer: number | null = null;
   let queued: ProgressPayload | null = null;
+  let queuedUserId: string | null = null;
   let flushing = false;
-  let seq = Math.max(readPending()?.seq ?? 0, initialProgress().revision ?? 0);
-  let sentSeq = 0;
+  let seq = 0;
+  let currentUserId: string | null = null;
+  let claimInFlight: Promise<void> | null = null;
 
   const flush = async (): Promise<void> => {
     if (flushing) return;
-    if (!queued) {
+    if (!queued || queuedUserId === null) {
       set({ sync: 'saved' });
       return;
     }
     const payload = queued;
+    const userId = queuedUserId;
     queued = null;
+    queuedUserId = null;
     flushing = true;
-    sentSeq = seq;
+    const sentSeq = seq;
     try {
       const saved = await putProgress(payload);
       seq = Math.max(seq, saved.revision ?? 0);
       // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
-      writeMirror(saved);
+      writeMirror(userId, saved);
       // Не удаляем более свежий pending, появившийся во время запроса.
-      clearPending(sentSeq);
+      clearPending(userId, sentSeq);
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
@@ -109,10 +169,12 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     } catch {
       // Сервер недоступен: сохраняем и зеркало, и НЕсинхронизированный Payload.
-      // writePending не перезапишет более свежий snapshot, появившийся в полёте.
-      writeMirror(payload);
-      writePending(payload, sentSeq);
-      if (!queued) queued = payload;
+      writeMirror(userId, payload);
+      writePending(userId, payload, sentSeq);
+      if (!queued) {
+        queued = payload;
+        queuedUserId = userId;
+      }
       set({ sync: 'error' });
     } finally {
       flushing = false;
@@ -123,11 +185,12 @@ export const useAppStore = create<AppState>((set, get) => {
     // Persist сразу при локальном изменении: закрытие вкладки до debounce
     // не теряет правку. seq монотонен и защищает от устаревшего replay.
     seq += 1;
-    // revision в payload — та же монотонная метка, что и seq в pending.
-    // Сервер отклоняет замену заметок/чек-листов от старого revision.
     const withRevision: ProgressPayload = { ...progress, revision: seq };
-    writePending(withRevision, seq);
+    if (currentUserId !== null) {
+      writePending(currentUserId, withRevision, seq);
+    }
     queued = withRevision;
+    queuedUserId = currentUserId;
     set({ progress: withRevision, sync: 'saving' });
     if (saveTimer !== null) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
@@ -142,10 +205,59 @@ export const useAppStore = create<AppState>((set, get) => {
     scheduleSave(next);
   };
 
+  /**
+   * Одноразовый claim легаси-данных (волна 4): pending новее mirror —
+   * берём фактический актуальный снимок по существующей логике сторa
+   * (pending, если есть, иначе mirror). При 200/409 — флаг и чистка легаси;
+   * при сети/500 флаг не ставим, claim повторится при следующем входе.
+   * Payload в лог не попадает: только код ошибки и userId.
+   */
+  const runClaimIfNeeded = (userId: string): Promise<void> => {
+    if (claimInFlight) return claimInFlight;
+    const promise = (async (): Promise<void> => {
+      if (hasClaimDone(userId)) return;
+      const legacyPending = readLegacyPending();
+      const legacyMirror = readLegacyMirror();
+      const legacyVisits = getLegacyVisits();
+      if (!legacyPending && !legacyMirror && legacyVisits.length === 0) return;
+
+      const progress = legacyPending?.payload ?? legacyMirror ?? emptyProgressState();
+      try {
+        await claimProgress({ progress, visits: legacyVisits });
+      } catch (error) {
+        if (isApiError(error) && error.status === 409) {
+          // Уже перенесено (например, с другого устройства): легаси больше не нужен.
+        } else {
+          console.warn('[skill-tree]', {
+            ts: new Date().toISOString(),
+            level: 'warn',
+            event: 'auth.claim_failed',
+            userId,
+            code: isApiError(error) ? error.code : 'UNKNOWN',
+          });
+          return;
+        }
+      }
+      markClaimDone(userId);
+      clearLegacyPending();
+      clearLegacyMirror();
+      clearLegacyVisits();
+    })();
+    claimInFlight = promise;
+    // Очистка — на внешнем промисе: синхронный return в async-функции выше
+    // иначе выполнился бы до присваивания и оставил флаг залипшим.
+    void promise.finally(() => {
+      if (claimInFlight === promise) claimInFlight = null;
+    });
+    return promise;
+  };
+
   return {
     selectedBranchId: null,
     selectedNodeId: null,
-    progress: initialProgress(),
+    // До hydrate(userId) прогресс пуст: легаси-зеркало не должно протекать
+    // в UI чужого пользователя — оно только источник claim внутри hydrate.
+    progress: emptyProgressState(),
     hydrated: false,
     hydrating: false,
     sync: 'idle',
@@ -154,37 +266,55 @@ export const useAppStore = create<AppState>((set, get) => {
     adminToken: readAdminToken(),
     toasts: [],
 
-    hydrate: async () => {
-      if (get().hydrated || get().hydrating) return;
+    hydrate: async (userId: string, options?: { force?: boolean }) => {
+      const switched = currentUserId !== userId;
+      // force — повторный логин того же пользователя в той же SPA-сессии
+      // после logout: стор уже hydrated, но прогресс нужно перечитать.
+      if (!switched && options?.force !== true && (get().hydrated || get().hydrating)) return;
+      currentUserId = userId;
+      if (switched) {
+        // Смена пользователя: чужой прогресс не должен мелькать в UI.
+        if (saveTimer !== null) {
+          window.clearTimeout(saveTimer);
+          saveTimer = null;
+        }
+        queued = null;
+        queuedUserId = null;
+        seq = 0;
+        set({ progress: emptyProgressState(), hydrated: false, sync: 'idle' });
+      }
       set({ hydrating: true });
       try {
-        const pending = readPending();
+        // Claim строго ДО GET progress: серверный мердж применится к снимку,
+        // затем обычный hydrate подтянет уже merged-состояние.
+        await runClaimIfNeeded(userId);
+
+        const pending = readPending(userId);
         // Replay через серверный merge: правки не теряются, даже если сервер
-        // был недоступен в момент сохранения. Старый snapshot не сотрёт новые
-        // заметки/чек-листы — сервер сравнивает монотонный revision.
+        // был недоступен в момент сохранения.
         const progress = pending ? await putProgress(pending.payload) : await getProgress();
-        seq = Math.max(seq, progress.revision ?? 0);
+        seq = Math.max(seq, pending?.seq ?? 0, progress.revision ?? 0);
         // Если во время replay появились новые правки, их pending останется.
-        clearPending(pending?.seq);
-        writeMirror(progress);
+        clearPending(userId, pending?.seq);
+        writeMirror(userId, progress);
         set({ progress, hydrated: true, hydrating: false, sync: queued ? 'saving' : 'saved' });
         if (queued) scheduleSave(queued);
       } catch {
         set({
-          progress: initialProgress(),
+          progress: readMirror(userId) ?? emptyProgressState(),
           hydrated: true,
           hydrating: false,
           sync: 'error',
         });
       } finally {
-        recordVisit();
+        recordVisit(userId);
       }
     },
 
     reloadProgress: async () => {
       try {
         const progress = await getProgress();
-        writeMirror(progress);
+        if (currentUserId !== null) writeMirror(currentUserId, progress);
         set({ progress, sync: 'saved' });
       } catch {
         set({ sync: 'error' });

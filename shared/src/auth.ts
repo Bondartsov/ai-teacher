@@ -17,14 +17,15 @@ export type PublicUser = {
   createdAt: string;
 };
 
-/** Профиль для админки: служебные поля, счётчик сессий и отметка claimed. */
+/** Профиль для админки: служебные поля, счётчик активных сессий и отметка claimed. */
 export type AdminUser = PublicUser & {
   adminAlias: string | null;
   adminNote: string | null;
   blockedAt: string | null;
   deletedAt: string | null;
   lastLoginAt: string | null;
-  sessionsCount: number;
+  /** Только активные сессии: не отозванные и не истёкшие. */
+  activeSessionsCount: number;
   claimedAt: string | null;
 };
 
@@ -43,6 +44,8 @@ export type UserStats = {
   /** Количество дней с активностью. */
   activeDays: number;
   lastActivityDay: string | null;
+  /** Дни активности (heatmap профиля); аддитивное поле волны 4. */
+  activity: ActivityDayRecord[];
   registeredAt: string;
   lastLoginAt: string | null;
 };
@@ -72,6 +75,7 @@ export type ActivityDayRecord = {
  */
 export const API_ERROR_CODES = [
   'validation_error',
+  'validation_failed',
   'unauthorized',
   'invalid_credentials',
   'forbidden',

@@ -17,7 +17,9 @@ export function utcToday(now: Date = new Date()): string {
 }
 
 /**
- * Валиден ли день: формат, реальная календарная дата и не в будущем.
+ * Валиден ли день: формат, реальная календарная дата и не дальше завтрашнего
+ * дня по UTC. Завтра разрешено осознанно: клиент в поясе +N шлёт локальную
+ * дату, которая может быть UTC+1; +2 дня и дальше — 400.
  * `YYYY-MM-DD` сравнивается лексикографически — формат фиксированной ширины.
  */
 export function isValidDay(day: string, today: string = utcToday()): boolean {
@@ -28,5 +30,8 @@ export function isValidDay(day: string, today: string = utcToday()): boolean {
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) {
     return false;
   }
-  return day <= today;
+  const tomorrow = new Date(`${today}T00:00:00.000Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const limit = tomorrow.toISOString().slice(0, 10);
+  return day <= limit;
 }

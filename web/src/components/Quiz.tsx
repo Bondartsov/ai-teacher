@@ -11,6 +11,7 @@ import {
 } from '@/lib/quizCooldown';
 import { isQuizPassed, quizScorePercent } from '@/lib/quizScore';
 import type { Quiz as QuizModel } from '@/lib/types';
+import { useAuthStore } from '@/store/useAuthStore';
 
 interface QuizProps {
   nodeId: string;
@@ -50,6 +51,7 @@ function isCorrect(question: QuizModel, answer: Answer | undefined): boolean {
 }
 
 export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: QuizProps) {
+  const userId = useAuthStore((state) => state.user?.id ?? '');
   const questions = useMemo(() => quiz, [quiz]);
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -57,17 +59,17 @@ export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: Q
   const [score, setScore] = useState(0);
   const [hints, setHints] = useState<Set<number>>(new Set());
   const [explanations, setExplanations] = useState<Set<number>>(new Set());
-  const [cooldownUntil, setCooldownUntil] = useState(() => getCooldownUntil(nodeId));
+  const [cooldownUntil, setCooldownUntil] = useState(() => getCooldownUntil(userId, nodeId));
   const [, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    setCooldownUntil(getCooldownUntil(nodeId));
+    setCooldownUntil(getCooldownUntil(userId, nodeId));
     setAnswers({});
     setSubmitted(false);
     setResult('idle');
     setHints(new Set());
     setExplanations(new Set());
-  }, [nodeId]);
+  }, [nodeId, userId]);
 
   useEffect(() => {
     if (cooldownUntil <= Date.now()) return;
@@ -108,16 +110,16 @@ export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: Q
     setScore(percent);
     if (isQuizPassed(percent, passThreshold)) {
       setResult('passed');
-      clearCooldown(nodeId);
+      clearCooldown(userId, nodeId);
       setCooldownUntil(0);
       onPassed(percent);
     } else {
       setResult('failed');
-      const until = startCooldown(nodeId, QUIZ_COOLDOWN_SECONDS);
+      const until = startCooldown(userId, nodeId, QUIZ_COOLDOWN_SECONDS);
       setCooldownUntil(until);
       setNow(Date.now());
     }
-  }, [answeredCount, answers, isCooldown, nodeId, onPassed, passThreshold, questions]);
+  }, [answeredCount, answers, isCooldown, nodeId, onPassed, passThreshold, questions, userId]);
 
   const toggleHint = (index: number) => {
     setHints((current) => {

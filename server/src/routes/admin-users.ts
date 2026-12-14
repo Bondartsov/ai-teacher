@@ -67,7 +67,7 @@ function logAdminAction(action: string, request: FastifyRequest, targetUserId: s
 /** Публичный admin-профиль: без passwordHash/loginNorm и без сырых служебных полей. */
 function toAdminUser(ctx: AppContext, user: UserRecord): AdminUser {
   const nowMs = Date.now();
-  const sessionsCount = ctx.store
+  const activeSessionsCount = ctx.store
     .listSessions(user.id)
     .filter((session) => {
       if (session.revokedAt !== null) {
@@ -86,7 +86,7 @@ function toAdminUser(ctx: AppContext, user: UserRecord): AdminUser {
     blockedAt: user.blockedAt,
     deletedAt: user.deletedAt,
     lastLoginAt: user.lastLoginAt,
-    sessionsCount,
+    activeSessionsCount,
     claimedAt: user.claimedAt,
   };
 }
@@ -110,6 +110,11 @@ function buildStats(ctx: AppContext, user: UserRecord): UserStats {
     bestScores: ctx.store.bestQuizScores(user.id),
     activeDays: days.length,
     lastActivityDay: days.length === 0 ? null : (days[days.length - 1]?.day ?? null),
+    activity: days.map((row) => ({
+      day: row.day,
+      xpGained: row.xpGained,
+      nodesCompleted: row.nodesCompleted,
+    })),
     registeredAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
   };
@@ -163,6 +168,8 @@ export function registerAdminUserRoutes(scope: FastifyInstance, ctx: AppContext)
 
     let items: AdminUserItem[];
     if (sort === 'xp' || sort === 'completedCount') {
+      // N3 волны 3: сортировка xp/completedCount в JS по полному фильтру —
+      // при локальном масштабе допустимо; при росте пользователей нужен SQL JOIN.
       const all = fetchAllFiltered(ctx, query, status).map((user) =>
         enrichItem(ctx, user, nodes),
       );
@@ -231,7 +238,8 @@ export function registerAdminUserRoutes(scope: FastifyInstance, ctx: AppContext)
       fields.adminAlias = alias === '' ? null : alias;
     }
     if (body.adminNote !== undefined) {
-      fields.adminNote = body.adminNote.trim() === '' ? null : body.adminNote;
+      const note = body.adminNote.trim();
+      fields.adminNote = note === '' ? null : note;
     }
     ctx.store.patchAdminFields(id, fields);
     const updated = ctx.store.findUserById(id);

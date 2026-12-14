@@ -1,12 +1,24 @@
 import { toDateKey } from './format';
 
-/** Локальная история визитов для heatmap профиля. Не PII: только даты. */
-const KEY = 'st:visits';
+/**
+ * История визитов для heatmap профиля (волна 4): ключи по пользователю.
+ * Не PII: только даты. Легаси-ключ `st:visits` — только источник claim.
+ */
+const LEGACY_KEY = 'st:visits';
 const MAX_DAYS = 180;
 
-function read(): string[] {
+export function visitsKeyForUser(userId: string): string {
+  return `st:visits:${userId}`;
+}
+
+/** Локальная дата сегодня в формате ГГГГ-ММ-ДД (машинный формат для API). */
+export function localTodayKey(date = new Date()): string {
+  return toDateKey(date);
+}
+
+function readKey(key: string): string[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -16,31 +28,44 @@ function read(): string[] {
   }
 }
 
-function write(days: string[]): void {
+function writeKey(key: string, days: string[]): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(days.slice(-MAX_DAYS)));
+    localStorage.setItem(key, JSON.stringify(days.slice(-MAX_DAYS)));
   } catch {
     // ignore
   }
 }
 
-export function recordVisit(date = new Date()): string[] {
+export function recordVisit(userId: string, date = new Date()): string[] {
   const today = toDateKey(date);
-  const days = read();
+  const days = readKey(visitsKeyForUser(userId));
   if (!days.includes(today)) {
     days.push(today);
-    write(days);
+    writeKey(visitsKeyForUser(userId), days);
   }
   return days;
 }
 
-export function getVisits(): string[] {
-  return read();
+export function getVisits(userId: string): string[] {
+  return readKey(visitsKeyForUser(userId));
 }
 
-export function clearVisits(): void {
+export function clearVisits(userId: string): void {
   try {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(visitsKeyForUser(userId));
+  } catch {
+    // ignore
+  }
+}
+
+/** Легаси визиты без суффикса — только для claim payload. */
+export function getLegacyVisits(): string[] {
+  return readKey(LEGACY_KEY);
+}
+
+export function clearLegacyVisits(): void {
+  try {
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
     // ignore
   }
@@ -52,9 +77,9 @@ export interface HeatCell {
   count: number;
 }
 
-/** 12 недель (84 дня) в виде колонок по 7 дней. */
-export function buildHeatmap(weeks = 12): HeatCell[][] {
-  const days = new Set(read());
+/** Heatmap из произвольного списка дней (серверные activity или локальные визиты). */
+export function buildHeatmapFromDays(days: readonly string[], weeks = 12): HeatCell[][] {
+  const daySet = new Set(days);
   const today = new Date();
   today.setHours(12, 0, 0, 0);
   const end = new Date(today);
@@ -70,11 +95,16 @@ export function buildHeatmap(weeks = 12): HeatCell[][] {
     const column: HeatCell[] = [];
     for (let i = 0; i < 7; i += 1) {
       const key = toDateKey(cursor);
-      column.push({ key, date: new Date(cursor), count: days.has(key) ? 1 : 0 });
+      column.push({ key, date: new Date(cursor), count: daySet.has(key) ? 1 : 0 });
       cursor.setDate(cursor.getDate() + 1);
     }
     columns.push(column);
     if (columns.length >= weeks) break;
   }
   return columns;
+}
+
+/** 12 недель (84 дня) в виде колонок по 7 дней, визиты текущего пользователя. */
+export function buildHeatmap(userId: string, weeks = 12): HeatCell[][] {
+  return buildHeatmapFromDays(getVisits(userId), weeks);
 }

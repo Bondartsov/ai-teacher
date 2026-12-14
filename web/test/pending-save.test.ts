@@ -1,12 +1,18 @@
 /**
- * Тесты жизненного цикла pending-save (F-03).
- * Проверяют immediate persist, защиту от устаревшего snapshot и то, что
- * успешная отправка старого снимка не удаляет более свежий pending.
+ * Тесты жизненного цикла pending-save (F-03, ключи по пользователю — волна 4).
+ * immediate persist, защита от устаревшего snapshot и изоляция pending A от B.
  */
 
 import { emptyProgress, type ProgressPayload } from '@skill-tree/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearPending, readPending, writePending } from '../src/store/pendingSave';
+import {
+  clearLegacyPending,
+  clearPending,
+  pendingKeyForUser,
+  readLegacyPending,
+  readPending,
+  writePending,
+} from '../src/store/pendingSave';
 
 function store(): Map<string, string> {
   return new Map<string, string>();
@@ -39,37 +45,57 @@ describe('pendingSave', () => {
   beforeEach(() => {
     data = store();
     installLocalStorage(data);
-    clearPending();
+    clearPending('user-1');
+    clearPending('user-2');
+    clearLegacyPending();
   });
 
-  it('сохраняет изменение сразу, без ожидания debounce/ошибки', () => {
-    writePending(payload('правка'), 1);
-    expect(readPending()).toEqual({ payload: payload('правка'), seq: 1 });
+  it('сохраняет изменение сразу под ключом пользователя, без ожидания debounce/ошибки', () => {
+    writePending('user-1', payload('правка'), 1);
+    expect(readPending('user-1')).toEqual({ payload: payload('правка'), seq: 1 });
+    expect(data.has(pendingKeyForUser('user-1'))).toBe(true);
+    expect(readLegacyPending()).toBeNull();
   });
 
   it('старый snapshot не перезаписывает более свежий pending', () => {
-    writePending(payload('свежая'), 5);
-    writePending(payload('старая'), 3);
-    expect(readPending()?.seq).toBe(5);
-    expect(readPending()?.payload.notes['n-a']).toBe('свежая');
+    writePending('user-1', payload('свежая'), 5);
+    writePending('user-1', payload('старая'), 3);
+    expect(readPending('user-1')?.seq).toBe(5);
+    expect(readPending('user-1')?.payload.notes['n-a']).toBe('свежая');
   });
 
   it('успешная отправка старого снимка не удаляет свежий pending', () => {
-    writePending(payload('свежая'), 6);
-    clearPending(4); // отправлен снимок seq=4
-    expect(readPending()?.seq).toBe(6);
+    writePending('user-1', payload('свежая'), 6);
+    clearPending('user-1', 4); // отправлен снимок seq=4
+    expect(readPending('user-1')?.seq).toBe(6);
   });
 
   it('успешная отправка актуального снимка очищает pending', () => {
-    writePending(payload('актуальная'), 2);
-    clearPending(2);
-    expect(readPending()).toBeNull();
+    writePending('user-1', payload('актуальная'), 2);
+    clearPending('user-1', 2);
+    expect(readPending('user-1')).toBeNull();
+  });
+
+  it('pending пользователя A не виден и не очищается для B (изоляция)', () => {
+    writePending('user-1', payload('чужой'), 7);
+    expect(readPending('user-2')).toBeNull();
+    clearPending('user-2', 7);
+    // Pending A остался на месте: B его не флашит и не удаляет.
+    expect(readPending('user-1')?.payload.notes['n-a']).toBe('чужой');
+  });
+
+  it('легаси pending читается только отдельным путём (claim) и очищается legacy-ключом', () => {
+    data.set('st:pending-save', JSON.stringify({ payload: payload('легаси'), seq: 3 }));
+    expect(readLegacyPending()?.payload.notes['n-a']).toBe('легаси');
+    expect(readPending('user-1')).toBeNull();
+    clearLegacyPending();
+    expect(readLegacyPending()).toBeNull();
   });
 
   it('переживает отсутствие localStorage', () => {
     vi.stubGlobal('localStorage', undefined);
-    expect(() => writePending(payload('x'), 1)).not.toThrow();
-    expect(readPending()).toBeNull();
-    expect(() => clearPending(1)).not.toThrow();
+    expect(() => writePending('user-1', payload('x'), 1)).not.toThrow();
+    expect(readPending('user-1')).toBeNull();
+    expect(() => clearPending('user-1', 1)).not.toThrow();
   });
 });

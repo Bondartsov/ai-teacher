@@ -5,6 +5,8 @@
  * для несуществующего/удалённого логина. Живая БД не открывается.
  */
 
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -61,6 +63,26 @@ describe('promoteAdmin', () => {
     expect(() => promoteAdmin(store, 'No-Such-User')).toThrow(/не найден/i);
     expect(() => promoteAdmin(store, '   ')).toThrow(/логин обязателен/i);
   });
+
+  it('CLI без --login: exit != 0 и файл БД не создан (БД не открывается)', async () => {
+    const dbPath = join(
+      tmpdir(),
+      `ai-teacher-promote-cli-noargs-${process.pid}-${Date.now()}.db`,
+    );
+    const tsxCli = join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs');
+    const cliEntry = join(process.cwd(), 'server', 'src', 'cli', 'admin-promote.ts');
+    const exitCode = await new Promise<number | null>((resolvePromise) => {
+      const child = spawn(process.execPath, [tsxCli, cliEntry], {
+        cwd: join(process.cwd(), 'server'),
+        env: { ...process.env, DB_PATH: dbPath },
+        stdio: 'ignore',
+      });
+      child.on('error', () => resolvePromise(null));
+      child.on('close', (code) => resolvePromise(code));
+    });
+    expect(exitCode).not.toBe(0);
+    expect(existsSync(dbPath)).toBe(false);
+  }, 60_000);
 
   it('soft-deleted пользователь → throw', async () => {
     const deleted = store.createUser({

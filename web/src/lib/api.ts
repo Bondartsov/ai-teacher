@@ -128,7 +128,7 @@ function requireAdminToken(): string {
   return token;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const started = performance.now();
   const controller = new AbortController();
@@ -144,6 +144,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
+  // CSRF-маркер ADR-001: сервер требует его на не-GET с cookie-сессией;
+  // для запросов по админ-токену заголовок безвреден.
+  if (method !== 'GET') headers['X-Requested-With'] = 'fetch';
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.admin) headers['X-Admin-Token'] = options.tokenOverride?.trim() || requireAdminToken();
 

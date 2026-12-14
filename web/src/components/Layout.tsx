@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Moon, Sun } from 'lucide-react';
 import { ru } from '@/locales/ru';
+import { readAdminToken } from '@/lib/adminToken';
+import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { AtlasBackdrop } from './AtlasBackdrop';
 import { ToastHost } from './ToastHost';
 
@@ -47,8 +51,20 @@ function ThemeToggle({ theme, onToggle }: { theme: 'dark' | 'light'; onToggle: (
 
 export function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const isHome = location.pathname === '/';
   const [theme, setTheme] = useState<'dark' | 'light'>(readTheme);
+  const user = useAuthStore((state) => state.user);
+  const signOut = useAuthStore((state) => state.signOut);
+  const adminToken = useAppStore((state) => state.adminToken);
+  const showAdminLink = user?.role === 'admin' || adminToken.length > 0 || Boolean(readAdminToken());
+
+  const handleSignOut = async () => {
+    await signOut();
+    queryClient.clear();
+    navigate('/login', { replace: true });
+  };
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -94,16 +110,24 @@ export function Layout() {
                 {item.label}
               </NavLink>
             ))}
-            <NavLink
-              to="/admin"
-              className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}
-            >
-              {ru.nav.admin}
-            </NavLink>
+            {showAdminLink ? (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}
+              >
+                {ru.nav.admin}
+              </NavLink>
+            ) : null}
           </nav>
 
           <div className="nav-actions">
             <span className="version">V1.0</span>
+            {user ? <span className="meta">{user.login}</span> : null}
+            {user ? (
+              <button type="button" className="btn btn-ghost" onClick={() => void handleSignOut()}>
+                {ru.auth.logout}
+              </button>
+            ) : null}
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
           </div>
         </div>
@@ -119,9 +143,12 @@ export function Layout() {
               {item.label}
             </NavLink>
           ))}
-          <Link to="/admin" className="nav-link">
-            {ru.nav.admin}
-          </Link>
+          {showAdminLink ? (
+            <Link to="/admin" className="nav-link">
+              {ru.nav.admin}
+            </Link>
+          ) : null}
+          {user ? <span className="nav-link">{user.login}</span> : null}
         </div>
       </header>
 
@@ -133,10 +160,15 @@ export function Layout() {
         <div className="container row-between">
           <span className="meta">{ru.footer.note} · {ru.meta.tagline}</span>
           <span className="meta">
-            {ru.footer.stage} ·{' '}
-            <Link to="/admin" className="transition-colors hover:text-brass">
-              {ru.footer.admin}
-            </Link>
+            {ru.footer.stage}
+            {showAdminLink ? (
+              <>
+                {' · '}
+                <Link to="/admin" className="transition-colors hover:text-brass">
+                  {ru.footer.admin}
+                </Link>
+              </>
+            ) : null}
           </span>
         </div>
       </footer>

@@ -2,9 +2,15 @@ import { useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { postActivity } from '@/lib/auth';
+import { localTodayKey } from '@/lib/visits';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { AuthGate } from '@/components/AuthGate';
 import { Layout } from '@/components/Layout';
 import { Home } from '@/pages/Home';
+import { Login } from '@/pages/Login';
+import { Register } from '@/pages/Register';
 import { Profile } from '@/pages/Profile';
 import { Search } from '@/pages/Search';
 import { AdminShell } from '@/admin/AdminShell';
@@ -30,11 +36,29 @@ const queryClient = new QueryClient({
 });
 
 function Hydration({ children }: { children: React.ReactNode }) {
-  const hydrate = useAppStore((state) => state.hydrate);
-
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    void (async () => {
+      // Сначала сессия: без неё прогресс не грузим и activity не постим.
+      await useAuthStore.getState().bootstrap();
+      const auth = useAuthStore.getState();
+      if (auth.status === 'authenticated' && auth.user) {
+        // claim живёт внутри hydrate и выполняется ДО GET progress.
+        await useAppStore.getState().hydrate(auth.user.id);
+        try {
+          await postActivity(localTodayKey());
+        } catch (error) {
+          // Activity не блокирует UI: только structured log без payload.
+          console.warn('[skill-tree]', {
+            ts: new Date().toISOString(),
+            level: 'warn',
+            event: 'auth.activity_failed',
+            userId: auth.user.id,
+          });
+          void error;
+        }
+      }
+    })();
+  }, []);
 
   return <>{children}</>;
 }
@@ -45,7 +69,17 @@ export function App() {
       <ErrorBoundary>
         <Hydration>
           <Routes>
-            <Route element={<Layout />}>
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            {/* Админка намеренно вне AuthGate: AdminShell сам показывает
+                TokenGate по токену (работает как раньше, волна 5 добавит вход по сессии). */}
+            <Route
+              element={
+                <AuthGate>
+                  <Layout />
+                </AuthGate>
+              }
+            >
               <Route path="/" element={<Home />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/search" element={<Search />} />

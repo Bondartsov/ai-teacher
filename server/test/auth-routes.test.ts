@@ -101,10 +101,17 @@ function cookieOf(response: { headers: Record<string, string | string[] | undefi
   return setCookieOf(response).split(';')[0] ?? '';
 }
 
-/** Завтрашний день по UTC — всегда «будущее» для валидатора. */
+/** Завтра по UTC: разрешено валидатором (клиент в поясе +N). */
 function tomorrowUtc(): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Послезавтра по UTC: уже за пределами допуска (+2 дня → 400). */
+function dayAfterTomorrowUtc(): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + 2);
   return date.toISOString().slice(0, 10);
 }
 
@@ -407,9 +414,9 @@ describe('claim прогресса', () => {
     expect(progress.json().completedNodes).toEqual(['race-node']);
   });
 
-  it('невалидный или будущий день визита → 400', async () => {
+  it('невалидный или слишком будущий визит → 400; завтра по UTC разрешено', async () => {
     const auth = await registerAndLogin(app, 'Claim-Day-User');
-    for (const visits of [[tomorrowUtc()], ['2026-02-31'], ['14.12.2026']]) {
+    for (const visits of [[dayAfterTomorrowUtc()], ['2026-02-31'], ['14.12.2026']]) {
       const response = await app.inject({
         method: 'POST',
         url: '/api/auth/claim',
@@ -587,9 +594,18 @@ describe('статистика и попытки', () => {
       method: 'POST',
       url: '/api/activity',
       headers: authHeaders(auth.cookie),
-      payload: { day: tomorrowUtc() },
+      payload: { day: dayAfterTomorrowUtc() },
     });
     expect(future.statusCode).toBe(400);
+
+    // Завтра по UTC разрешено: клиент в поясе +N шлёт локальную дату.
+    const tomorrow = await app.inject({
+      method: 'POST',
+      url: '/api/activity',
+      headers: authHeaders(auth.cookie),
+      payload: { day: tomorrowUtc() },
+    });
+    expect(tomorrow.statusCode).toBe(204);
 
     const today = await app.inject({
       method: 'POST',
