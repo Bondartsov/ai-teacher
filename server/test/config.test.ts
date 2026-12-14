@@ -17,6 +17,12 @@ describe('ADR-001: cookie, TTL и CSRF из env', () => {
     expect(config.warnings.some((warning) => warning.includes('COOKIE_SECURE'))).toBe(true);
   });
 
+  it('пустые COOKIE_SECURE/CORS_HOSTS (как из docker-compose ${VAR:-}) — как неустановленные', () => {
+    const config = loadConfig({ COOKIE_SECURE: '', CORS_HOSTS: '' });
+    expect(config.cookieSecure).toBe(false);
+    expect(config.csrfOrigins).toEqual(['localhost', '127.0.0.1']);
+  });
+
   it('COOKIE_SECURE=1 включает Secure, CORS_HOSTS нормализуется', () => {
     const config = loadConfig({
       COOKIE_SECURE: '1',

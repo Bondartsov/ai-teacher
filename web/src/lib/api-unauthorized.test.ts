@@ -9,6 +9,7 @@ import { emptyProgress } from '@skill-tree/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminUsersList, isApiError } from './api';
 import { login } from './auth';
+import { queryClient } from './queryClient';
 import { useAppStore } from '@/store/useAppStore';
 import { useAuthStore } from '@/store/useAuthStore';
 
@@ -28,6 +29,7 @@ const ADMIN_USER = {
 
 beforeEach(() => {
   window.localStorage.clear();
+  queryClient.clear();
   vi.stubGlobal('fetch', vi.fn());
   useAuthStore.setState({ user: ADMIN_USER, status: 'authenticated' });
   useAppStore.setState({
@@ -45,7 +47,9 @@ afterEach(() => {
 });
 
 describe('401-сброс auth (N4)', () => {
-  it('401 от adminUsersList сбрасывает сессию и прогресс', async () => {
+  it('401 от adminUsersList сбрасывает сессию, прогресс и React Query кэш', async () => {
+    queryClient.setQueryData(['admin', 'users'], { items: ['alice'] });
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
     vi.mocked(fetch).mockResolvedValue(unauthorizedResponse());
 
     await expect(adminUsersList({ page: 1 })).rejects.toMatchObject({ status: 401 });
@@ -54,6 +58,7 @@ describe('401-сброс auth (N4)', () => {
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAppStore.getState().progress.completedNodes).toEqual([]);
     expect(useAppStore.getState().hydrated).toBe(false);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
   });
 
   it('401 на login не сбрасывает уже установленную сессию (exempt)', async () => {

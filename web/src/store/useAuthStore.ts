@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PublicUser } from '@skill-tree/shared';
 import { isApiError, setUnauthorizedHandler } from '@/lib/api';
+import { queryClient } from '@/lib/queryClient';
 import { login as apiLogin, logout as apiLogout, me as apiMe, register as apiRegister } from '@/lib/auth';
 import { useAppStore } from './useAppStore';
 
@@ -82,4 +83,6 @@ setUnauthorizedHandler(() => {
   if (useAuthStore.getState().status !== 'authenticated') return;
   useAuthStore.setState({ user: null, status: 'anonymous' });
   useAppStore.getState().resetForSignOut();
+  // Кэш запросов мог содержать данные уже неактуальной сессии — очищаем.
+  queryClient.clear();
 });
