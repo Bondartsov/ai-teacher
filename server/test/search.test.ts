@@ -11,6 +11,7 @@ import { buildApp, type AppContext } from '../src/app';
 import type { Config } from '../src/config';
 import { openStore, type NodeInput, type Store } from '../src/db';
 import { setLogLevel } from '../src/logger';
+import { registerAndLogin } from './helpers/auth';
 
 const ADMIN_HEADERS = { 'x-admin-token': 'search-test-token' };
 
@@ -54,12 +55,15 @@ function makeNode(id: string, overrides: Partial<NodeInput> = {}): NodeInput {
 
 let app: FastifyInstance;
 let store: Store;
+let cookie: string;
 
 beforeEach(async () => {
   setLogLevel('silent');
   const config = makeConfig();
   store = openStore(config);
   app = await buildApp({ config, store } as AppContext);
+  // Публичный поиск закрыт gate'ом (волна 2): нужна сессия.
+  cookie = (await registerAndLogin(app, 'search-user')).cookie;
   store.upsertBranch({
     id: 'br',
     title: 'Ветвь',
@@ -109,12 +113,20 @@ describe('поиск по всем текстам', () => {
       ['уникальныймаркерресурса', 'n-resources'],
       ['уникальныймаркерквиза', 'n-quiz'],
     ] as const) {
-      const response = await app.inject({ method: 'GET', url: `/api/search?q=${query}` });
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/search?q=${query}`,
+        headers: { cookie },
+      });
       expect(response.statusCode).toBe(200);
       expect(ids(response.json().results)).toEqual([expected]);
     }
 
-    const noMatch = await app.inject({ method: 'GET', url: '/api/search?q=совершеннонеизвестно' });
+    const noMatch = await app.inject({
+      method: 'GET',
+      url: '/api/search?q=совершеннонеизвестно',
+      headers: { cookie },
+    });
     expect(ids(noMatch.json().results)).toEqual([]);
   });
 
@@ -134,6 +146,7 @@ describe('поиск по всем текстам', () => {
     const publicSearch = await app.inject({
       method: 'GET',
       url: '/api/search?q=уникальныймаркерчерновика',
+      headers: { cookie },
     });
     expect(ids(publicSearch.json().results)).toEqual([]);
   });

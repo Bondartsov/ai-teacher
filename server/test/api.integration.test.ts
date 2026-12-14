@@ -15,6 +15,7 @@ import { buildApp, type AppContext } from '../src/app';
 import type { Config } from '../src/config';
 import { openStore, type BranchInput, type NodeInput, type Store } from '../src/db';
 import { setLogLevel } from '../src/logger';
+import { registerAndLogin } from './helpers/auth';
 
 const ADMIN_HEADERS = { 'x-admin-token': 'integration-test-token' };
 
@@ -84,6 +85,7 @@ function makeNode(
 
 let app: FastifyInstance;
 let store: Store;
+let cookie: string;
 
 beforeEach(async () => {
   setLogLevel('silent');
@@ -91,6 +93,8 @@ beforeEach(async () => {
   store = openStore(config);
   const ctx: AppContext = { config, store };
   app = await buildApp(ctx);
+  // Публичные API-роуты закрыты gate'ом (волна 2): тестам нужна сессия.
+  cookie = (await registerAndLogin(app, 'api-user')).cookie;
 });
 
 afterEach(async () => {
@@ -140,7 +144,11 @@ describe('видимость дерева (F-04)', () => {
       hidden: 0,
     });
 
-    const response = await app.inject({ method: 'GET', url: '/api/tree' });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/tree',
+      headers: { cookie },
+    });
     expect(response.statusCode).toBe(200);
     const body = response.json();
 
@@ -235,7 +243,11 @@ describe('ETag страницы узла (T5.3)', () => {
   });
 
   it('ETag от version, 304 по If-None-Match и новый ETag после PATCH', async () => {
-    const first = await app.inject({ method: 'GET', url: '/api/node/n1' });
+    const first = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { cookie },
+    });
     expect(first.statusCode).toBe(200);
     const etag = first.headers.etag;
     expect(etag).toBe('"node-n1-1"');
@@ -244,7 +256,7 @@ describe('ETag страницы узла (T5.3)', () => {
     const notModified = await app.inject({
       method: 'GET',
       url: '/api/node/n1',
-      headers: { 'if-none-match': etag ?? '' },
+      headers: { cookie, 'if-none-match': etag ?? '' },
     });
     expect(notModified.statusCode).toBe(304);
     expect(notModified.body).toBe('');
@@ -261,7 +273,7 @@ describe('ETag страницы узла (T5.3)', () => {
     const stale = await app.inject({
       method: 'GET',
       url: '/api/node/n1',
-      headers: { 'if-none-match': etag ?? '' },
+      headers: { cookie, 'if-none-match': etag ?? '' },
     });
     expect(stale.statusCode).toBe(200);
     expect(stale.headers.etag).toBe('"node-n1-2"');

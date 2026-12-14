@@ -589,6 +589,10 @@ export interface Store {
   // --- Попытки квизов и активность по дням -----------------------------------
   insertQuizAttempt(input: QuizAttemptInput): QuizAttemptRow;
   listQuizAttempts(userId: string, options?: { limit?: number }): QuizAttemptRow[];
+  /** Лучший балл пользователя по узлу; null — попыток не было. */
+  getBestQuizScore(userId: string, nodeId: string): number | null;
+  /** Сводка по всем попыткам: количество и средний балл (null — попыток нет). */
+  quizAttemptSummary(userId: string): { count: number; averageScore: number | null };
   /** Идемпотентный upsert дня: переданные поля заменяют значения, прочие сохраняются. */
   upsertActivityDay(userId: string, day: string, values?: ActivityDayInput): void;
   listActivityDays(
@@ -1332,6 +1336,23 @@ class SqliteStore implements Store {
         createdAt: string;
       }>(userId, limit)
       .map((row) => ({ ...row, passed: row.passed === 1 }));
+  }
+
+  getBestQuizScore(userId: string, nodeId: string): number | null {
+    const row = this.statements
+      .get('SELECT MAX(score) AS best FROM quiz_attempts WHERE user_id = ? AND node_id = ?')
+      .get<{ best: number | null }>(userId, nodeId);
+    return row?.best ?? null;
+  }
+
+  quizAttemptSummary(userId: string): { count: number; averageScore: number | null } {
+    const row = this.statements
+      .get('SELECT COUNT(*) AS count, AVG(score) AS average FROM quiz_attempts WHERE user_id = ?')
+      .get<{ count: number; average: number | null }>(userId);
+    return {
+      count: Number(row?.count ?? 0),
+      averageScore: row?.average === null || row?.average === undefined ? null : Number(row.average),
+    };
   }
 
   upsertActivityDay(userId: string, day: string, values: ActivityDayInput = {}): void {

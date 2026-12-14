@@ -11,6 +11,7 @@ import { buildApp, type AppContext } from '../src/app';
 import type { Config } from '../src/config';
 import { openStore, parseQuiz, toNodeDetail, type NodeInput, type Store } from '../src/db';
 import { setLogLevel } from '../src/logger';
+import { registerAndLogin } from './helpers/auth';
 import { QUIZ_EXPLANATION_MAX } from '@skill-tree/shared';
 
 const ADMIN_HEADERS = { 'x-admin-token': 'explanation-test-token' };
@@ -63,12 +64,15 @@ function makeNode(explanation?: string): NodeInput {
 
 let app: FastifyInstance;
 let store: Store;
+let cookie: string;
 
 beforeEach(async () => {
   setLogLevel('silent');
   const config = makeConfig();
   store = openStore(config);
   app = await buildApp({ config, store } as AppContext);
+  // Страница узла закрыта gate'ом (волна 2): нужна сессия.
+  cookie = (await registerAndLogin(app, 'explain-user')).cookie;
   store.upsertBranch({
     id: 'br',
     title: 'Ветвь',
@@ -115,7 +119,11 @@ describe('мягкий парсер quiz_json', () => {
 describe('публичная выдача объяснения', () => {
   it('отдаёт explanation нового формата и пустую строку для старого quiz_json', async () => {
     store.upsertNode(makeNode('**Потому что**'));
-    const fresh = await app.inject({ method: 'GET', url: '/api/node/n1' });
+    const fresh = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { cookie },
+    });
     expect(fresh.statusCode).toBe(200);
     expect(fresh.json().quiz[0].explanation).toBe('**Потому что**');
 
@@ -123,7 +131,11 @@ describe('публичная выдача объяснения', () => {
       { id: 'q1', type: 'single', q: 'Старый?', options: ['a', 'b'], answer: 0 },
     ]);
     store.db.prepare('UPDATE nodes SET quiz_json = ? WHERE id = ?').run(oldJson, 'n1');
-    const legacy = await app.inject({ method: 'GET', url: '/api/node/n1' });
+    const legacy = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { cookie },
+    });
     expect(legacy.statusCode).toBe(200);
     expect(legacy.json().quiz[0].explanation).toBe('');
   });
@@ -150,7 +162,11 @@ describe('публичная выдача объяснения', () => {
     });
     expect(patched.statusCode).toBe(200);
 
-    const detail = await app.inject({ method: 'GET', url: '/api/node/n1' });
+    const detail = await app.inject({
+      method: 'GET',
+      url: '/api/node/n1',
+      headers: { cookie },
+    });
     expect(detail.statusCode).toBe(200);
     expect(detail.json().quiz[0].explanation).toBe('**Так и есть**');
   });

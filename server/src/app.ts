@@ -11,14 +11,18 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { isAdminRequest } from './auth';
 import { DEFAULT_CORS_HOSTS, parseHostList, type Config } from './config';
 import type { Store } from './db';
 import { logError, logInfo, logWarn, logger } from './logger';
 import { registerAdminRoutes } from './routes/admin';
+import { registerAuthRoutes } from './routes/auth';
+import { registerMeRoutes } from './routes/me';
 import { registerNodeRoutes } from './routes/node';
 import { registerProgressRoutes } from './routes/progress';
 import { registerSearchRoutes } from './routes/search';
 import { registerTreeRoutes } from './routes/tree';
+import { sessionPlugin } from './session';
 
 /** Контекст приложения, который получают маршруты. */
 export interface AppContext {
@@ -45,6 +49,49 @@ function isCorsOriginAllowed(origin: string | undefined, hosts: ReadonlySet<stri
   }
 }
 
+/**
+ * Публичные API-маршруты: точные пары «метод + путь», без префиксов.
+ * Всё остальное под /api/ требует сессию или валидный админ-токен.
+ *
+ * Выход публичен намеренно: он идемпотентен (повторный вызов с уже
+ * отозванной cookie обязан вернуть 204, а не 401) и ничего не раскрывает —
+ * роут лишь отзывает сессию по cookie и очищает её.
+ */
+const PUBLIC_API_ROUTES = new Set([
+  'GET /api/health',
+  'POST /api/auth/register',
+  'POST /api/auth/login',
+  'POST /api/auth/logout',
+]);
+
+/**
+ * Глобальный gate для /api/*: пускает сессию и валидный `X-Admin-Token`
+ * (CLI batch-patch, админка и тесты работают без cookie). Остальным — 401.
+ * Хук регистрируется после сессионного плагина: `request.user` уже заполнен.
+ */
+function registerApiGate(app: FastifyInstance, config: Config): void {
+  app.addHook('onRequest', async (request, reply) => {
+    const path = request.url.split('?')[0] ?? '';
+    if (!path.startsWith('/api/')) {
+      return;
+    }
+    if (PUBLIC_API_ROUTES.has(`${request.method.toUpperCase()} ${path}`)) {
+      return;
+    }
+    if (request.user !== null || isAdminRequest(config, request)) {
+      return;
+    }
+    logWarn('http', 'api access denied', {
+      requestId: request.id,
+      method: request.method,
+      url: request.url,
+    });
+    return reply.code(401).send({
+      error: { code: 'unauthorized', message: 'Требуется вход' },
+    });
+  });
+}
+
 /** Создаёт и настраивает Fastify-приложение. */
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const app = Fastify({
@@ -66,6 +113,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     },
   });
   await app.register(rateLimit, { global: false });
+
+  // Плагин сессий — до роутов и до gate: onRequest-хуки выполняются в порядке
+  // регистрации, gate должен видеть уже заполненный request.user.
+  await sessionPlugin(app, { config: ctx.config, store: ctx.store });
+  registerApiGate(app, ctx.config);
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
@@ -90,6 +142,23 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       message?: string;
       details?: unknown;
     };
+
+    // @fastify/rate-limit бросает Error только со statusCode=429 (без code):
+    // приводим к стабильному конверту, заголовок Retry-After уже выставлен плагином.
+    if (
+      failure.statusCode === 429 ||
+      (typeof failure.code === 'string' && failure.code.startsWith('FST_ERR_RATE_LIMIT'))
+    ) {
+      logWarn('http', 'rate limit exceeded', {
+        requestId: request.id,
+        method: request.method,
+        url: request.url,
+      });
+      return reply.code(429).send({
+        error: { code: 'rate_limited', message: 'Слишком много запросов. Повторите позже.' },
+      });
+    }
+
     const statusCode = typeof failure.statusCode === 'number' ? failure.statusCode : 500;
     const code = typeof failure.code === 'string' ? failure.code : 'error';
     if (statusCode >= 500) {
@@ -135,6 +204,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   registerNodeRoutes(app, ctx);
   registerProgressRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
+  registerAuthRoutes(app, ctx);
+  registerMeRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
 
   const webDist = ctx.config.webDist;

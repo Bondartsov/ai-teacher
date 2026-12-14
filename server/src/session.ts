@@ -125,10 +125,22 @@ function isOriginAllowed(origin: string, hosts: ReadonlySet<string>): boolean {
 }
 
 /**
+ * Инстансы, к которым плагин уже применён. Повторный вызов — no-op:
+ * `buildApp` и тесты могут звать его несколько раз, а декораторы и хуки
+ * нельзя регистрировать дважды.
+ */
+const installedInstances = new WeakSet<FastifyInstance>();
+
+/**
  * Плагин сессий. Вызывать до регистрации маршрутов:
- * `await sessionPlugin(app, { config, store })`.
+ * `await sessionPlugin(app, { config, store })`. Идемпотентен по инстансу.
  */
 export async function sessionPlugin(app: FastifyInstance, deps: SessionDeps): Promise<void> {
+  if (installedInstances.has(app)) {
+    return;
+  }
+  installedInstances.add(app);
+
   const clock = deps.now ?? ((): Date => new Date());
   const originHosts = allowedOriginHosts(deps.config);
 

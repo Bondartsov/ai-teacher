@@ -7,17 +7,19 @@
  */
 
 import { emptyProgress, type ProgressPayload } from '@skill-tree/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../app';
+import { utcToday } from '../days';
 import { logInfo } from '../logger';
 import { resolveNodeId } from '../reorder';
 
 const QuerySchema = z.object({
+  /** Принимается для обратной совместимости и игнорируется: ключ — только сессия. */
   userId: z.string().min(1).max(64).optional(),
 });
 
-const ProgressPatchSchema = z
+export const ProgressPatchSchema = z
   .object({
     completedNodes: z.array(z.string().min(1).max(128)).max(5000).optional(),
     practiceChecklists: z.record(z.string(), z.array(z.boolean())).optional(),
@@ -31,7 +33,7 @@ const ProgressPatchSchema = z
   })
   .strict();
 
-type ProgressPatch = z.infer<typeof ProgressPatchSchema>;
+export type ProgressPatch = z.infer<typeof ProgressPatchSchema>;
 
 // --- Алиасы узлов: клиент с устаревшим ID не должен потерять прогресс. ---
 
@@ -84,7 +86,7 @@ function firstNonEmpty(left: string, right: string): string {
 }
 
 /** Переименовывает входящие ID по таблице алиасов перед мержем. */
-function remapPatchAliases(store: AppContext['store'], patch: ProgressPatch): ProgressPatch {
+export function remapPatchAliases(store: AppContext['store'], patch: ProgressPatch): ProgressPatch {
   const completed = patch.completedNodes ? remapAliases(store, patch.completedNodes) : null;
   const spent = patch.spentSkillPoints ? remapAliases(store, patch.spentSkillPoints) : null;
   const seen = patch.seenAchievements ? remapAliases(store, patch.seenAchievements) : null;
@@ -192,32 +194,55 @@ export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): P
 }
 
 export function registerProgressRoutes(app: FastifyInstance, ctx: AppContext): void {
+  /**
+   * Ключ прогресса — только id из сессии. `?userId=` остаётся в схеме ради
+   * обратной совместимости, но чужой прогресс через него не доступен.
+   * Валидный админ-токен здесь не заменяет сессию: явный 401.
+   */
+  const requireUserId = (request: FastifyRequest, reply: FastifyReply): string | null => {
+    if (request.user === null) {
+      reply.code(401).send({ error: { code: 'unauthorized', message: 'Требуется вход' } });
+      return null;
+    }
+    return request.user.id;
+  };
+
   app.get(
     '/api/progress',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    async (request) => {
-    const { userId } = QuerySchema.parse(request.query ?? {});
-    const key = userId ?? 'local';
-    return ctx.store.getProgress(key) ?? emptyProgress();
-  });
+    async (request, reply) => {
+      QuerySchema.parse(request.query ?? {});
+      const userId = requireUserId(request, reply);
+      if (userId === null) {
+        return reply;
+      }
+      return ctx.store.getProgress(userId) ?? emptyProgress();
+    },
+  );
 
   app.put(
     '/api/progress',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    async (request) => {
-      const { userId } = QuerySchema.parse(request.query ?? {});
-      const key = userId ?? 'local';
+    async (request, reply) => {
+      QuerySchema.parse(request.query ?? {});
+      const userId = requireUserId(request, reply);
+      if (userId === null) {
+        return reply;
+      }
       const patch = remapPatchAliases(
         ctx.store,
         ProgressPatchSchema.parse(request.body ?? {}),
       );
-      const current = ctx.store.getProgress(key) ?? emptyProgress();
+      const current = ctx.store.getProgress(userId) ?? emptyProgress();
       const merged = mergeProgress(current, patch);
-      ctx.store.saveProgress(key, merged);
+      ctx.store.saveProgress(userId, merged);
+
+      // Активность дня: идемпотентно, дефолтные нули не перетирают накопленное.
+      ctx.store.upsertActivityDay(userId, utcToday());
 
       logInfo('progress', 'progress saved', {
         requestId: request.id,
-        userId: key,
+        userId,
         completedNodes: merged.completedNodes.length,
         quizPassed: Object.keys(merged.quizPassed).length,
         notes: Object.keys(merged.notes).length,
