@@ -1,6 +1,7 @@
 node_modules/
 dist/
 data/
+data/backups/
 coverage/
 .env
 .env.local

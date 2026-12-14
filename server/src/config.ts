@@ -29,8 +29,31 @@ export interface Config {
   logLevel: LogLevelName;
   /** Порог успешной сдачи квиза, проценты (1..100). Отдаётся публичному клиенту. */
   quizPassThreshold: number;
+  /**
+   * ADR-001: cookie сессий с флагом Secure (COOKIE_SECURE=1). В development
+   * по умолчанию выключен; прод обязан включать. Опционально, чтобы старые
+   * литералы Config в тестах не ломались.
+   */
+  cookieSecure?: boolean;
+  /** Время жизни обычной сессии, часы. */
+  sessionTtlHours?: number;
+  /** Время жизни сессии с «запомнить меня», дни. */
+  rememberTtlDays?: number;
+  /** Разрешённые hostname для проверки Origin у cookie-сессий (из CORS_HOSTS). */
+  csrfOrigins?: string[];
   /** Некритичные замечания, которые нужно залогировать после старта логгера. */
   warnings: string[];
+}
+
+/** Разрешённые hostname по умолчанию: только локальные (как в CORS-плагине). */
+const DEFAULT_CORS_HOSTS = 'localhost,127.0.0.1';
+
+/** Разбор списка hostname: тот же формат, что и в CORS (запятые, trim, lower). */
+function parseHostList(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 const emptyToUndefined = (value: unknown): unknown => {
@@ -67,6 +90,10 @@ const EnvSchema = z.object({
       .max(100)
       .default(DEFAULT_QUIZ_PASS_THRESHOLD),
   ),
+  /** Список hostname для CORS и проверки Origin у cookie-сессий (ADR-001). */
+  CORS_HOSTS: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** '1' — cookie сессий с флагом Secure. Остальные значения — без Secure. */
+  COOKIE_SECURE: z.preprocess(emptyToUndefined, z.string().optional()),
 });
 
 /**
@@ -115,6 +142,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     warnings.push('ADMIN_TOKEN не задан — админ-эндпоинты отвечают 401');
   }
 
+  const cookieSecure = parsed.data.COOKIE_SECURE === '1';
+  if (!cookieSecure) {
+    warnings.push(
+      'COOKIE_SECURE не задан — cookie сессий без флага Secure допустимы только локально',
+    );
+  }
+
   return {
     repoRoot: REPO_ROOT,
     nodeEnv: parsed.data.NODE_ENV,
@@ -125,6 +159,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDist: join(REPO_ROOT, 'web', 'dist'),
     logLevel: parsed.data.LOG_LEVEL,
     quizPassThreshold: parsed.data.QUIZ_PASS_THRESHOLD,
+    cookieSecure,
+    sessionTtlHours: 12,
+    rememberTtlDays: 30,
+    csrfOrigins: parseHostList(parsed.data.CORS_HOSTS ?? DEFAULT_CORS_HOSTS),
     warnings,
   };
 }

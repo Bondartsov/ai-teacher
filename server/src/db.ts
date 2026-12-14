@@ -6,7 +6,8 @@
  * в ДД.ММ.ГГГГ.
  */
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -20,11 +21,11 @@ import {
   type TreeNode,
 } from '@skill-tree/shared';
 import type { Config } from './config';
-import { logWarn, type LogEntry } from './logger';
-import { openSqlite, type SqliteDatabase, type SqliteStatement } from './sqlite';
+import { logDebug, logInfo, logWarn, type LogEntry } from './logger';
+import { openSqlite, type SqliteDatabase, type SqliteStatement, type SqlParam } from './sqlite';
 
-/** Версия схемы. Растёт вместе с миграциями. */
-export const SCHEMA_VERSION = 4;
+/** Версия схемы. Растёт вместе с миграциями. v5 — пользователи и сессии (ADR-001). */
+export const SCHEMA_VERSION = 5;
 
 /** Строка ветки из БД (совпадает с контрактом Branch). */
 export type BranchRow = Branch;
@@ -114,6 +115,159 @@ export interface LogRecord {
   message: string;
   context: string | null;
   error: string | null;
+}
+
+/** Роль пользователя. Смена роли — только через CLI promote (волна 1). */
+export type UserRole = 'user' | 'admin';
+
+/**
+ * Полная запись пользователя из БД.
+ *
+ * Внутренняя модель хранилища: содержит хэш пароля и служебные поля админки.
+ * В API отдаётся через PublicUser/AdminUser из `@skill-tree/shared` — хэш
+ * пароля и login_norm наружу не попадают.
+ */
+export interface UserRecord {
+  id: string;
+  login: string;
+  loginNorm: string;
+  passwordHash: string;
+  role: UserRole;
+  createdAt: string;
+  lastLoginAt: string | null;
+  blockedAt: string | null;
+  deletedAt: string | null;
+  adminAlias: string | null;
+  adminNote: string | null;
+  claimedAt: string | null;
+}
+
+/** Вход создания пользователя. `loginNorm` считает вызывающий слой (auth). */
+export interface CreateUserInput {
+  id?: string;
+  login: string;
+  loginNorm: string;
+  passwordHash: string;
+  role?: UserRole;
+  now?: string;
+}
+
+/** Поля, которые админ может менять напрямую (undefined — не трогать, null — очистить). */
+export interface AdminUserFields {
+  adminAlias?: string | null;
+  adminNote?: string | null;
+}
+
+/** Поле сортировки списка пользователей (xp-сортировка — уровень API, волна 3). */
+export type UserSortField = 'login' | 'createdAt' | 'lastLoginAt';
+
+export interface ListUsersOptions {
+  /** Подстрока логина (нормализуется в нижний регистр). */
+  query?: string;
+  sort?: UserSortField;
+  dir?: 'asc' | 'desc';
+  page?: number;
+  limit?: number;
+  /** По умолчанию soft-deleted пользователи скрыты. */
+  includeDeleted?: boolean;
+}
+
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string | null;
+  remember: boolean;
+  userAgent: string | null;
+  ip: string | null;
+  revokedAt: string | null;
+}
+
+export interface InsertSessionInput {
+  tokenHash: string;
+  userId: string;
+  expiresAt: string;
+  remember: boolean;
+  userAgent?: string | null;
+  ip?: string | null;
+  id?: string;
+  createdAt?: string;
+}
+
+/** Минимальные поля пользователя рядом с сессией (проверка доступа в auth-слое). */
+export interface SessionUser {
+  id: string;
+  login: string;
+  role: UserRole;
+  blockedAt: string | null;
+  deletedAt: string | null;
+}
+
+export interface SessionWithUser {
+  session: SessionRecord;
+  user: SessionUser;
+}
+
+/** Вход записи попытки квиза. */
+export interface QuizAttemptInput {
+  userId: string;
+  nodeId: string;
+  score: number;
+  passed: boolean;
+  now?: string;
+}
+
+/** Строка попытки квиза (в API отдаётся без userId — контракт QuizAttemptRecord). */
+export interface QuizAttemptRow {
+  id: number;
+  userId: string;
+  nodeId: string;
+  score: number;
+  passed: boolean;
+  createdAt: string;
+}
+
+/** Приращение/значение активности за день; отсутствующие поля не перезаписываются. */
+export interface ActivityDayInput {
+  xpGained?: number;
+  nodesCompleted?: number;
+}
+
+export interface ActivityDayRow {
+  userId: string;
+  day: string;
+  xpGained: number;
+  nodesCompleted: number;
+}
+
+const USER_COLUMNS = `
+  id, login, login_norm AS loginNorm, password_hash AS passwordHash, role,
+  created_at AS createdAt, last_login_at AS lastLoginAt, blocked_at AS blockedAt,
+  deleted_at AS deletedAt, admin_alias AS adminAlias, admin_note AS adminNote,
+  claimed_at AS claimedAt
+`;
+
+const SESSION_COLUMNS = `
+  id, user_id AS userId, token_hash AS tokenHash, created_at AS createdAt,
+  expires_at AS expiresAt, last_seen_at AS lastSeenAt, remember,
+  user_agent AS userAgent, ip, revoked_at AS revokedAt
+`;
+
+/** Строка сессии: remember в SQLite — 0/1, наружу отдаётся boolean. */
+interface SessionRow extends Omit<SessionRecord, 'remember'> {
+  remember: number;
+}
+
+const USER_SORT_COLUMNS: Record<UserSortField, string> = {
+  login: 'login_norm',
+  createdAt: 'created_at',
+  lastLoginAt: 'last_login_at',
+};
+
+function toSessionRecord(row: SessionRow): SessionRecord {
+  return { ...row, remember: row.remember === 1 };
 }
 
 const BRANCH_COLUMNS = `
@@ -402,6 +556,43 @@ export interface Store {
   deleteProgress(userId?: string): number;
   insertLog(entry: LogEntry): void;
   listLogs(filter?: { level?: string; module?: string; limit?: number }): LogRecord[];
+
+  // --- Пользователи (ADR-001) -------------------------------------------------
+  /** Создаёт пользователя; дубликат login_norm пробрасывает ошибку UNIQUE. */
+  createUser(input: CreateUserInput): UserRecord;
+  findUserByLoginNorm(loginNorm: string): UserRecord | undefined;
+  findUserById(id: string): UserRecord | undefined;
+  /** Список для админки: без deleted по умолчанию, сортировки login/createdAt/lastLoginAt. */
+  listUsers(options?: ListUsersOptions): UserRecord[];
+  patchAdminFields(id: string, fields: AdminUserFields): number;
+  setBlocked(id: string, blockedAt: string | null): number;
+  softDeleteUser(id: string, deletedAt: string): number;
+  restoreUser(id: string): number;
+  markClaimed(id: string, claimedAt: string): number;
+  touchLastLogin(id: string, lastLoginAt: string): number;
+  /** Смена роли (CLI promote волны 1). */
+  setUserRole(id: string, role: UserRole): number;
+
+  // --- Сессии: в БД только хэш токена ----------------------------------------
+  insertSession(input: InsertSessionInput): void;
+  /** Сессия вместе с минимальными полями пользователя (роль, блокировка, удаление). */
+  getSessionByHash(tokenHash: string): SessionWithUser | undefined;
+  revokeSession(tokenHash: string, now?: string): number;
+  /** Отзывает только активные сессии указанного пользователя. */
+  revokeAllSessions(userId: string, now?: string): number;
+  listSessions(userId: string): SessionRecord[];
+  /** Удаляет только истёкшие сессии (expires_at <= now). */
+  purgeExpiredSessions(now?: string): number;
+
+  // --- Попытки квизов и активность по дням -----------------------------------
+  insertQuizAttempt(input: QuizAttemptInput): QuizAttemptRow;
+  listQuizAttempts(userId: string, options?: { limit?: number }): QuizAttemptRow[];
+  /** Идемпотентный upsert дня: переданные поля заменяют значения, прочие сохраняются. */
+  upsertActivityDay(userId: string, day: string, values?: ActivityDayInput): void;
+  listActivityDays(
+    userId: string,
+    range?: { from?: string; to?: string },
+  ): ActivityDayRow[];
 }
 
 class SqliteStore implements Store {
@@ -843,6 +1034,334 @@ class SqliteStore implements Store {
       )
       .all<LogRecord>(...params);
   }
+
+  // --- Пользователи ----------------------------------------------------------
+
+  createUser(input: CreateUserInput): UserRecord {
+    const id = input.id ?? randomUUID();
+    const now = input.now ?? new Date().toISOString();
+    this.statements
+      .get(
+        `INSERT INTO users (id, login, login_norm, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.login, input.loginNorm, input.passwordHash, input.role ?? 'user', now);
+    logDebug('db', 'user created', { userId: id });
+    const created = this.findUserById(id);
+    if (!created) {
+      throw new Error('Не удалось прочитать созданного пользователя');
+    }
+    return created;
+  }
+
+  findUserByLoginNorm(loginNorm: string): UserRecord | undefined {
+    return this.statements
+      .get(`SELECT ${USER_COLUMNS} FROM users WHERE login_norm = ?`)
+      .get<UserRecord>(loginNorm);
+  }
+
+  findUserById(id: string): UserRecord | undefined {
+    return this.statements
+      .get(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`)
+      .get<UserRecord>(id);
+  }
+
+  listUsers(options: ListUsersOptions = {}): UserRecord[] {
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
+    if (!options.includeDeleted) {
+      conditions.push('deleted_at IS NULL');
+    }
+    const query = options.query?.trim().toLowerCase() ?? '';
+    if (query !== '') {
+      // instr вместо LIKE: подстрока ищется буквально, без спецсимволов шаблона.
+      conditions.push('instr(login_norm, ?) > 0');
+      params.push(query);
+    }
+    const sort: UserSortField = options.sort ?? 'login';
+    const column = USER_SORT_COLUMNS[sort];
+    const dir = (options.dir ?? (sort === 'login' ? 'asc' : 'desc')).toUpperCase();
+    const page = Math.max(1, Math.floor(options.page ?? 1));
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
+    const offset = (page - 1) * limit;
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    params.push(limit, offset);
+    return this.statements
+      .get(
+        `SELECT ${USER_COLUMNS} FROM users ${where}
+         ORDER BY (${column} IS NULL), ${column} ${dir}, id
+         LIMIT ? OFFSET ?`,
+      )
+      .all<UserRecord>(...params);
+  }
+
+  patchAdminFields(id: string, fields: AdminUserFields): number {
+    const assignments: string[] = [];
+    const params: SqlParam[] = [];
+    if (fields.adminAlias !== undefined) {
+      assignments.push('admin_alias = ?');
+      params.push(fields.adminAlias);
+    }
+    if (fields.adminNote !== undefined) {
+      assignments.push('admin_note = ?');
+      params.push(fields.adminNote);
+    }
+    if (assignments.length === 0) {
+      return 0;
+    }
+    params.push(id);
+    const changes = this.statements
+      .get(`UPDATE users SET ${assignments.join(', ')} WHERE id = ?`)
+      .run(...params).changes;
+    if (changes > 0) {
+      logDebug('db', 'user admin fields updated', { userId: id });
+    }
+    return changes;
+  }
+
+  setBlocked(id: string, blockedAt: string | null): number {
+    const changes = this.statements
+      .get('UPDATE users SET blocked_at = ? WHERE id = ?')
+      .run(blockedAt, id).changes;
+    if (changes > 0) {
+      logDebug('db', 'user block status changed', { userId: id });
+    }
+    return changes;
+  }
+
+  softDeleteUser(id: string, deletedAt: string): number {
+    const changes = this.statements
+      .get('UPDATE users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
+      .run(deletedAt, id).changes;
+    if (changes > 0) {
+      logDebug('db', 'user soft deleted', { userId: id });
+    }
+    return changes;
+  }
+
+  restoreUser(id: string): number {
+    const changes = this.statements
+      .get('UPDATE users SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL')
+      .run(id).changes;
+    if (changes > 0) {
+      logDebug('db', 'user restored', { userId: id });
+    }
+    return changes;
+  }
+
+  markClaimed(id: string, claimedAt: string): number {
+    const changes = this.statements
+      .get('UPDATE users SET claimed_at = ? WHERE id = ?')
+      .run(claimedAt, id).changes;
+    if (changes > 0) {
+      logDebug('db', 'user claimed', { userId: id });
+    }
+    return changes;
+  }
+
+  touchLastLogin(id: string, lastLoginAt: string): number {
+    return this.statements
+      .get('UPDATE users SET last_login_at = ? WHERE id = ?')
+      .run(lastLoginAt, id).changes;
+  }
+
+  setUserRole(id: string, role: UserRole): number {
+    const changes = this.statements
+      .get('UPDATE users SET role = ? WHERE id = ?')
+      .run(role, id).changes;
+    if (changes > 0) {
+      logDebug('db', 'user role changed', { userId: id });
+    }
+    return changes;
+  }
+
+  // --- Сессии ----------------------------------------------------------------
+
+  insertSession(input: InsertSessionInput): void {
+    const id = input.id ?? randomUUID();
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    this.statements
+      .get(
+        `INSERT INTO sessions
+           (id, user_id, token_hash, created_at, expires_at, remember, user_agent, ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.userId,
+        input.tokenHash,
+        createdAt,
+        input.expiresAt,
+        input.remember ? 1 : 0,
+        input.userAgent ?? null,
+        input.ip ?? null,
+      );
+    logDebug('db', 'session created', { userId: input.userId });
+  }
+
+  getSessionByHash(tokenHash: string): SessionWithUser | undefined {
+    const row = this.statements
+      .get(
+        `SELECT s.id AS sessionId, s.user_id AS sessionUserId, s.token_hash AS tokenHash,
+                s.created_at AS createdAt, s.expires_at AS expiresAt,
+                s.last_seen_at AS lastSeenAt, s.remember, s.user_agent AS userAgent,
+                s.ip, s.revoked_at AS revokedAt,
+                u.login AS userLogin, u.role AS userRole,
+                u.blocked_at AS userBlockedAt, u.deleted_at AS userDeletedAt
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?`,
+      )
+      .get<{
+        sessionId: string;
+        sessionUserId: string;
+        tokenHash: string;
+        createdAt: string;
+        expiresAt: string;
+        lastSeenAt: string | null;
+        remember: number;
+        userAgent: string | null;
+        ip: string | null;
+        revokedAt: string | null;
+        userLogin: string;
+        userRole: UserRole;
+        userBlockedAt: string | null;
+        userDeletedAt: string | null;
+      }>(tokenHash);
+    if (!row) {
+      return undefined;
+    }
+    return {
+      session: {
+        id: row.sessionId,
+        userId: row.sessionUserId,
+        tokenHash: row.tokenHash,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        lastSeenAt: row.lastSeenAt,
+        remember: row.remember === 1,
+        userAgent: row.userAgent,
+        ip: row.ip,
+        revokedAt: row.revokedAt,
+      },
+      user: {
+        id: row.sessionUserId,
+        login: row.userLogin,
+        role: row.userRole,
+        blockedAt: row.userBlockedAt,
+        deletedAt: row.userDeletedAt,
+      },
+    };
+  }
+
+  revokeSession(tokenHash: string, now = new Date().toISOString()): number {
+    return this.statements
+      .get('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL')
+      .run(now, tokenHash).changes;
+  }
+
+  revokeAllSessions(userId: string, now = new Date().toISOString()): number {
+    const changes = this.statements
+      .get('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+      .run(now, userId).changes;
+    logDebug('db', 'sessions revoked', { userId, count: changes });
+    return changes;
+  }
+
+  listSessions(userId: string): SessionRecord[] {
+    return this.statements
+      .get(
+        `SELECT ${SESSION_COLUMNS} FROM sessions WHERE user_id = ?
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all<SessionRow>(userId)
+      .map(toSessionRecord);
+  }
+
+  purgeExpiredSessions(now = new Date().toISOString()): number {
+    const changes = this.statements
+      .get('DELETE FROM sessions WHERE expires_at <= ?')
+      .run(now).changes;
+    if (changes > 0) {
+      logDebug('db', 'expired sessions purged', { count: changes });
+    }
+    return changes;
+  }
+
+  // --- Попытки квизов и активность -------------------------------------------
+
+  insertQuizAttempt(input: QuizAttemptInput): QuizAttemptRow {
+    const createdAt = input.now ?? new Date().toISOString();
+    const result = this.statements
+      .get(
+        `INSERT INTO quiz_attempts (user_id, node_id, score, passed, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(input.userId, input.nodeId, input.score, input.passed ? 1 : 0, createdAt);
+    return {
+      id: Number(result.lastInsertRowid),
+      userId: input.userId,
+      nodeId: input.nodeId,
+      score: input.score,
+      passed: input.passed,
+      createdAt,
+    };
+  }
+
+  listQuizAttempts(userId: string, options: { limit?: number } = {}): QuizAttemptRow[] {
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 20), 1), 200);
+    return this.statements
+      .get(
+        `SELECT id, user_id AS userId, node_id AS nodeId, score, passed, created_at AS createdAt
+         FROM quiz_attempts WHERE user_id = ?
+         ORDER BY created_at DESC, id DESC LIMIT ?`,
+      )
+      .all<{
+        id: number;
+        userId: string;
+        nodeId: string;
+        score: number;
+        passed: number;
+        createdAt: string;
+      }>(userId, limit)
+      .map((row) => ({ ...row, passed: row.passed === 1 }));
+  }
+
+  upsertActivityDay(userId: string, day: string, values: ActivityDayInput = {}): void {
+    const xpGained = values.xpGained ?? null;
+    const nodesCompleted = values.nodesCompleted ?? null;
+    this.statements
+      .get(
+        `INSERT INTO activity_days (user_id, day, xp_gained, nodes_completed)
+         VALUES (?, ?, COALESCE(?, 0), COALESCE(?, 0))
+         ON CONFLICT(user_id, day) DO UPDATE SET
+           xp_gained = COALESCE(?, activity_days.xp_gained),
+           nodes_completed = COALESCE(?, activity_days.nodes_completed)`,
+      )
+      .run(userId, day, xpGained, nodesCompleted, xpGained, nodesCompleted);
+  }
+
+  listActivityDays(
+    userId: string,
+    range: { from?: string; to?: string } = {},
+  ): ActivityDayRow[] {
+    const conditions = ['user_id = ?'];
+    const params: SqlParam[] = [userId];
+    if (range.from !== undefined) {
+      conditions.push('day >= ?');
+      params.push(range.from);
+    }
+    if (range.to !== undefined) {
+      conditions.push('day <= ?');
+      params.push(range.to);
+    }
+    return this.statements
+      .get(
+        `SELECT user_id AS userId, day, xp_gained AS xpGained,
+                nodes_completed AS nodesCompleted
+         FROM activity_days WHERE ${conditions.join(' AND ')} ORDER BY day`,
+      )
+      .all<ActivityDayRow>(...params);
+  }
 }
 
 /**
@@ -866,6 +1385,12 @@ export function openStore(config: Config): Store {
     );
   }
 
+  // v4 → v5: перед применением схемы сохраняем копию файловой БД.
+  // Для ':memory:' копия не нужна (данные живут только в процессе).
+  if (currentVersion === 4 && config.dbFile !== ':memory:') {
+    backupSchemaBeforeMigration(db, config.dbFile, currentVersion);
+  }
+
   // Миграции до применения schema.sql: старые таблицы nodes не содержат
   // sort_order/version, поэтому индексы и код версии требуют ALTER.
   migrateNodesSortOrder(db);
@@ -875,8 +1400,55 @@ export function openStore(config: Config): Store {
   db.exec(readFileSync(schemaPath, 'utf8'));
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
+  if (currentVersion < SCHEMA_VERSION) {
+    logInfo('db', 'schema migrated', {
+      fromVersion: currentVersion,
+      toVersion: SCHEMA_VERSION,
+      file: config.dbFile,
+    });
+  }
+
   logWarnIfNoForeignKeys(db);
   return new SqliteStore(db);
+}
+
+/** Локальная метка для имени бэкапа: ДД.ММ.ГГГГ-HHMMSS (не UTC). */
+function backupStamp(now: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/**
+ * Копия файловой БД перед миграцией схемы: VACUUM INTO в каталог `backups`
+ * рядом с файлом БД. Путь экранируется как SQL-литерал; секретов в имени нет.
+ * Ошибка копирования не блокирует миграцию (она аддитивна), но пишется в лог.
+ */
+function backupSchemaBeforeMigration(
+  db: SqliteDatabase,
+  dbFile: string,
+  fromVersion: number,
+): void {
+  const backupsDir = join(dirname(dbFile), 'backups');
+  try {
+    mkdirSync(backupsDir, { recursive: true });
+    const stamp = backupStamp(new Date());
+    let target = join(backupsDir, `app-v${fromVersion}-${stamp}.db`);
+    let suffix = 1;
+    while (existsSync(target)) {
+      target = join(backupsDir, `app-v${fromVersion}-${stamp}-${suffix}.db`);
+      suffix += 1;
+    }
+    // SQLite не понимает backslash-escapes: экранируем только одинарные кавычки.
+    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    logInfo('db', 'schema backup created', {
+      fromVersion,
+      toVersion: SCHEMA_VERSION,
+      backupFile: target,
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logWarn('db', 'schema backup failed, migration continues', { fromVersion, reason });
+  }
 }
 
 /**

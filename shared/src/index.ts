@@ -249,3 +249,8 @@ export function emptyProgress(): ProgressPayload {
     revision: 0,
   };
 }
+
+// Контракты авторизации (ADR-001) и чистые функции прогресса для сервера.
+// Реэкспорт из index сохраняет единственную точку входа пакета.
+export * from './auth';
+export * from './progression';

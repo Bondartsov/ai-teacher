@@ -7,6 +7,27 @@ import { describe, expect, it } from 'vitest';
 import { QUIZ_PASS_THRESHOLD } from '@skill-tree/shared';
 import { loadConfig } from '../src/config';
 
+describe('ADR-001: cookie, TTL и CSRF из env', () => {
+  it('по умолчанию Secure выключен, TTL 12/30, csrfOrigins — локальные хосты', () => {
+    const config = loadConfig({});
+    expect(config.cookieSecure).toBe(false);
+    expect(config.sessionTtlHours).toBe(12);
+    expect(config.rememberTtlDays).toBe(30);
+    expect(config.csrfOrigins).toEqual(['localhost', '127.0.0.1']);
+    expect(config.warnings.some((warning) => warning.includes('COOKIE_SECURE'))).toBe(true);
+  });
+
+  it('COOKIE_SECURE=1 включает Secure, CORS_HOSTS нормализуется', () => {
+    const config = loadConfig({
+      COOKIE_SECURE: '1',
+      CORS_HOSTS: ' Example.COM, test.local ,, ',
+    });
+    expect(config.cookieSecure).toBe(true);
+    expect(config.csrfOrigins).toEqual(['example.com', 'test.local']);
+    expect(config.warnings.some((warning) => warning.includes('COOKIE_SECURE'))).toBe(false);
+  });
+});
+
 describe('QUIZ_PASS_THRESHOLD из env', () => {
   it('по умолчанию совпадает с shared-константой', () => {
     expect(loadConfig({}).quizPassThreshold).toBe(QUIZ_PASS_THRESHOLD);

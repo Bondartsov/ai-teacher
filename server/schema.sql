@@ -1,7 +1,9 @@
--- Схема Skill Tree, версия 4.
+-- Схема Skill Tree, версия 5.
 -- Идемпотентна: применяется при каждом старте, данные не теряет.
 -- Миграции старых БД (sort_order, version) выполняет db.ts до применения схемы.
 -- Даты хранятся в ISO (машинный формат), UI показывает ДД.ММ.ГГГГ.
+-- v5 (ADR-001): пользователи, серверные сессии, попытки квизов и активность.
+-- Все таблицы создаются через IF NOT EXISTS: данные v4 не перестраиваются.
 
 CREATE TABLE IF NOT EXISTS achievements (
   id             TEXT PRIMARY KEY,
@@ -99,3 +101,60 @@ CREATE TABLE IF NOT EXISTS logs (
 CREATE INDEX IF NOT EXISTS idx_logs_ts ON logs(ts);
 CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);
 CREATE INDEX IF NOT EXISTS idx_logs_module ON logs(module);
+
+-- Пользователи (ADR-001): свободная регистрация, вход обязателен, soft delete.
+-- login_norm — нормализованный (нижний регистр) логин для UNIQUE-проверки;
+-- пароль хранится только хэшем, admin_alias/admin_note — поля админки.
+CREATE TABLE IF NOT EXISTS users (
+  id            TEXT PRIMARY KEY,
+  login         TEXT NOT NULL,
+  login_norm    TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  created_at    TEXT NOT NULL,
+  last_login_at TEXT,
+  blocked_at    TEXT,
+  deleted_at    TEXT,
+  admin_alias   TEXT,
+  admin_note    TEXT,
+  claimed_at    TEXT
+);
+
+-- Серверные сессии: в БД только хэш токена, сам токен — в cookie клиента.
+CREATE TABLE IF NOT EXISTS sessions (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL,
+  token_hash   TEXT NOT NULL UNIQUE,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL,
+  last_seen_at TEXT,
+  remember     INTEGER NOT NULL DEFAULT 0 CHECK (remember IN (0, 1)),
+  user_agent   TEXT,
+  ip           TEXT,
+  revoked_at   TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+-- Попытки квизов: статистика и средний балл считаются на сервере.
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT NOT NULL,
+  node_id    TEXT NOT NULL,
+  score      INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
+  passed     INTEGER NOT NULL CHECK (passed IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_created ON quiz_attempts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_node ON quiz_attempts(user_id, node_id);
+
+-- Активность по дням: одна строка на пользователя и день (идемпотентный upsert).
+CREATE TABLE IF NOT EXISTS activity_days (
+  user_id         TEXT NOT NULL,
+  day             TEXT NOT NULL,
+  xp_gained       INTEGER NOT NULL DEFAULT 0,
+  nodes_completed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);

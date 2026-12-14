@@ -1,9 +1,12 @@
 import {
   computeLevel as sharedComputeLevel,
+  computeXp as sharedComputeXp,
+  deriveBadges as sharedDeriveBadges,
   emptyProgress as sharedEmptyProgress,
   isNodeAvailable as sharedIsNodeAvailable,
   totalXpForLevel as sharedTotalXpForLevel,
   xpForLevel as sharedXpForLevel,
+  type BadgeId,
 } from '@skill-tree/shared';
 import { ru } from '@/locales/ru';
 import type { NodeState, ProgressPayload, TreeNode } from './types';
@@ -56,8 +59,8 @@ export function skillPoints(level: number, spent: string[]): number {
 }
 
 export function totalXp(nodes: TreeNode[], completed: string[]): number {
-  const done = new Set(completed);
-  return nodes.reduce((sum, node) => (done.has(node.id) ? sum + Math.max(0, node.xp) : sum), 0);
+  // Расчёт живёт в shared (им пользуется и сервер); обёртка сохраняет старый API клиента.
+  return sharedComputeXp(nodes, { completedNodes: completed });
 }
 
 export interface LevelProgress {
@@ -153,39 +156,29 @@ export interface DerivedAchievement {
   seen: boolean;
 }
 
+/** Тексты бейджей — в клиентской локали; условия выдачи живут в shared. */
+const ACHIEVEMENT_TEXTS: Record<BadgeId, { title: string; body: string }> = {
+  'first-steps': { title: ru.achievements.firstSteps, body: ru.achievements.firstStepsBody },
+  'five-nodes': { title: ru.achievements.fiveNodes, body: ru.achievements.fiveNodesBody },
+  'tenth-node': { title: ru.achievements.tenthNode, body: ru.achievements.tenthNodeBody },
+  'level-five': { title: ru.achievements.levelFive, body: ru.achievements.levelFiveBody },
+  'quiz-master': { title: ru.achievements.quizMaster, body: ru.achievements.quizMasterBody },
+  'branch-master': { title: ru.achievements.branchMaster, body: ru.achievements.branchMasterBody },
+};
+
 export function deriveAchievements(
   progress: ProgressPayload,
   nodes: TreeNode[],
   level: number,
 ): DerivedAchievement[] {
-  const completed = new Set(progress.completedNodes);
-  const completedCount = completed.size;
-  const quizCount = Object.keys(progress.quizPassed).length;
-  const branchComplete = Object.values(
-    nodes.reduce<Record<string, { total: number; done: number }>>((acc, node) => {
-      const bucket = acc[node.branchId] ?? { total: 0, done: 0 };
-      bucket.total += 1;
-      if (completed.has(node.id)) bucket.done += 1;
-      acc[node.branchId] = bucket;
-      return acc;
-    }, {}),
-  ).some((bucket) => bucket.total > 0 && bucket.done === bucket.total);
-
-  const seen = new Set(progress.seenAchievements);
-  const make = (id: string, title: string, body: string, earned: boolean): DerivedAchievement => ({
-    id,
-    title,
-    body,
-    earned,
-    seen: seen.has(id),
+  return sharedDeriveBadges(progress, nodes, level).map((badge) => {
+    const text = ACHIEVEMENT_TEXTS[badge.id];
+    return {
+      id: badge.id,
+      title: text.title,
+      body: text.body,
+      earned: badge.earned,
+      seen: badge.seen,
+    };
   });
-
-  return [
-    make('first-steps', ru.achievements.firstSteps, ru.achievements.firstStepsBody, completedCount >= 1),
-    make('five-nodes', ru.achievements.fiveNodes, ru.achievements.fiveNodesBody, completedCount >= 5),
-    make('tenth-node', ru.achievements.tenthNode, ru.achievements.tenthNodeBody, completedCount >= 10),
-    make('level-five', ru.achievements.levelFive, ru.achievements.levelFiveBody, level >= 5),
-    make('quiz-master', ru.achievements.quizMaster, ru.achievements.quizMasterBody, quizCount >= 5),
-    make('branch-master', ru.achievements.branchMaster, ru.achievements.branchMasterBody, branchComplete),
-  ];
 }
