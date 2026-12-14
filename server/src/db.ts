@@ -161,15 +161,20 @@ export interface AdminUserFields {
 /** Поле сортировки списка пользователей (xp-сортировка — уровень API, волна 3). */
 export type UserSortField = 'login' | 'createdAt' | 'lastLoginAt';
 
+/** Статус пользователя для фильтров админ-списка. */
+export type UserListStatus = 'active' | 'blocked' | 'deleted' | 'all';
+
 export interface ListUsersOptions {
-  /** Подстрока логина (нормализуется в нижний регистр). */
+  /** Подстрока логина или admin_alias (регистронезависимо). */
   query?: string;
   sort?: UserSortField;
   dir?: 'asc' | 'desc';
   page?: number;
   limit?: number;
-  /** По умолчанию soft-deleted пользователи скрыты. */
+  /** По умолчанию soft-deleted пользователи скрыты; status приоритетнее. */
   includeDeleted?: boolean;
+  /** Фильтр по статусу; без него — прежнее поведение includeDeleted. */
+  status?: UserListStatus;
 }
 
 export interface SessionRecord {
@@ -265,6 +270,44 @@ const USER_SORT_COLUMNS: Record<UserSortField, string> = {
   createdAt: 'created_at',
   lastLoginAt: 'last_login_at',
 };
+
+/**
+ * WHERE-фильтр списка пользователей: статус + подстрока по login/admin_alias.
+ * `instr(lower(...))` вместо LIKE: значение ищется буквально, без шаблона.
+ * Без status — прежнее поведение includeDeleted (deleted скрыты).
+ */
+function buildUserFilter(
+  options: Pick<ListUsersOptions, 'query' | 'status' | 'includeDeleted'>,
+): { where: string; params: SqlParam[] } {
+  const conditions: string[] = [];
+  const params: SqlParam[] = [];
+  switch (options.status) {
+    case 'active':
+      conditions.push('deleted_at IS NULL', 'blocked_at IS NULL');
+      break;
+    case 'blocked':
+      conditions.push('deleted_at IS NULL', 'blocked_at IS NOT NULL');
+      break;
+    case 'deleted':
+      conditions.push('deleted_at IS NOT NULL');
+      break;
+    case 'all':
+      break;
+    default:
+      if (!options.includeDeleted) {
+        conditions.push('deleted_at IS NULL');
+      }
+  }
+  const query = options.query?.trim().toLowerCase() ?? '';
+  if (query !== '') {
+    conditions.push(
+      '(instr(login_norm, ?) > 0 OR instr(lower(COALESCE(admin_alias, \'\')), ?) > 0)',
+    );
+    params.push(query, query);
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  return { where, params };
+}
 
 function toSessionRecord(row: SessionRow): SessionRecord {
   return { ...row, remember: row.remember === 1 };
@@ -564,6 +607,8 @@ export interface Store {
   findUserById(id: string): UserRecord | undefined;
   /** Список для админки: без deleted по умолчанию, сортировки login/createdAt/lastLoginAt. */
   listUsers(options?: ListUsersOptions): UserRecord[];
+  /** Количество с той же фильтрацией (query/status), что и listUsers. */
+  countUsers(options?: Pick<ListUsersOptions, 'query' | 'status' | 'includeDeleted'>): number;
   patchAdminFields(id: string, fields: AdminUserFields): number;
   setBlocked(id: string, blockedAt: string | null): number;
   softDeleteUser(id: string, deletedAt: string): number;
@@ -593,12 +638,22 @@ export interface Store {
   getBestQuizScore(userId: string, nodeId: string): number | null;
   /** Сводка по всем попыткам: количество и средний балл (null — попыток нет). */
   quizAttemptSummary(userId: string): { count: number; averageScore: number | null };
+  /** Лучший балл по каждому узлу из quiz_attempts (MAX(score) GROUP BY node_id). */
+  bestQuizScores(userId: string): Record<string, number>;
+  /** Количество попыток пользователя. */
+  countQuizAttempts(userId: string): number;
+  /** Удаляет все попытки пользователя (reset прогресса в админке). */
+  deleteQuizAttempts(userId: string): number;
   /** Идемпотентный upsert дня: переданные поля заменяют значения, прочие сохраняются. */
   upsertActivityDay(userId: string, day: string, values?: ActivityDayInput): void;
   listActivityDays(
     userId: string,
     range?: { from?: string; to?: string },
   ): ActivityDayRow[];
+  /** Последний день активности; null — активности не было. */
+  lastActivityDay(userId: string): string | null;
+  /** Удаляет все дни активности пользователя (reset прогресса в админке). */
+  deleteActivityDays(userId: string): number;
 }
 
 class SqliteStore implements Store {
@@ -1073,24 +1128,13 @@ class SqliteStore implements Store {
   }
 
   listUsers(options: ListUsersOptions = {}): UserRecord[] {
-    const conditions: string[] = [];
-    const params: SqlParam[] = [];
-    if (!options.includeDeleted) {
-      conditions.push('deleted_at IS NULL');
-    }
-    const query = options.query?.trim().toLowerCase() ?? '';
-    if (query !== '') {
-      // instr вместо LIKE: подстрока ищется буквально, без спецсимволов шаблона.
-      conditions.push('instr(login_norm, ?) > 0');
-      params.push(query);
-    }
+    const { where, params } = buildUserFilter(options);
     const sort: UserSortField = options.sort ?? 'login';
     const column = USER_SORT_COLUMNS[sort];
     const dir = (options.dir ?? (sort === 'login' ? 'asc' : 'desc')).toUpperCase();
     const page = Math.max(1, Math.floor(options.page ?? 1));
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
     const offset = (page - 1) * limit;
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     params.push(limit, offset);
     return this.statements
       .get(
@@ -1099,6 +1143,16 @@ class SqliteStore implements Store {
          LIMIT ? OFFSET ?`,
       )
       .all<UserRecord>(...params);
+  }
+
+  countUsers(
+    options: Pick<ListUsersOptions, 'query' | 'status' | 'includeDeleted'> = {},
+  ): number {
+    const { where, params } = buildUserFilter(options);
+    const row = this.statements
+      .get(`SELECT COUNT(*) AS n FROM users ${where}`)
+      .get<{ n: number }>(...params);
+    return Number(row?.n ?? 0);
   }
 
   patchAdminFields(id: string, fields: AdminUserFields): number {
@@ -1355,6 +1409,33 @@ class SqliteStore implements Store {
     };
   }
 
+  bestQuizScores(userId: string): Record<string, number> {
+    const rows = this.statements
+      .get(
+        `SELECT node_id AS nodeId, MAX(score) AS best FROM quiz_attempts
+         WHERE user_id = ? GROUP BY node_id`,
+      )
+      .all<{ nodeId: string; best: number }>(userId);
+    const scores: Record<string, number> = {};
+    for (const row of rows) {
+      scores[row.nodeId] = Number(row.best);
+    }
+    return scores;
+  }
+
+  countQuizAttempts(userId: string): number {
+    const row = this.statements
+      .get('SELECT COUNT(*) AS n FROM quiz_attempts WHERE user_id = ?')
+      .get<{ n: number }>(userId);
+    return Number(row?.n ?? 0);
+  }
+
+  deleteQuizAttempts(userId: string): number {
+    return this.statements
+      .get('DELETE FROM quiz_attempts WHERE user_id = ?')
+      .run(userId).changes;
+  }
+
   upsertActivityDay(userId: string, day: string, values: ActivityDayInput = {}): void {
     const xpGained = values.xpGained ?? null;
     const nodesCompleted = values.nodesCompleted ?? null;
@@ -1390,6 +1471,19 @@ class SqliteStore implements Store {
          FROM activity_days WHERE ${conditions.join(' AND ')} ORDER BY day`,
       )
       .all<ActivityDayRow>(...params);
+  }
+
+  lastActivityDay(userId: string): string | null {
+    const row = this.statements
+      .get('SELECT MAX(day) AS day FROM activity_days WHERE user_id = ?')
+      .get<{ day: string | null }>(userId);
+    return row?.day ?? null;
+  }
+
+  deleteActivityDays(userId: string): number {
+    return this.statements
+      .get('DELETE FROM activity_days WHERE user_id = ?')
+      .run(userId).changes;
   }
 }
 

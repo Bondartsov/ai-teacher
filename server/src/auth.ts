@@ -31,28 +31,41 @@ export function isAdminToken(config: Config, provided: string | undefined): bool
   return timingSafeEqual(expected, actual);
 }
 
-/** Проверяет админ-доступ по заголовкам запроса. */
+/**
+ * Проверяет админ-доступ: сначала валидный `X-Admin-Token` (CLI batch-patch
+ * и админка по токену), иначе сессия с ролью admin (заполняет sessionPlugin).
+ * Токен-путь первым: существующие потребители не меняют поведение.
+ */
 export function isAdminRequest(config: Config, request: FastifyRequest): boolean {
-  return isAdminToken(config, headerValue(request.headers['x-admin-token']));
+  if (isAdminToken(config, headerValue(request.headers['x-admin-token']))) {
+    return true;
+  }
+  return request.user?.role === 'admin';
 }
 
-/** preHandler: 401, если админ-токен неверный или не задан в окружении. */
+/** preHandler: 401, если нет ни валидного токена, ни админ-сессии. */
 export function adminGuard(config: Config): preHandlerHookHandler {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     if (isAdminRequest(config, request)) {
       return;
     }
+    const reason =
+      request.user !== null && request.user !== undefined
+        ? 'not_admin'
+        : config.adminToken === ''
+          ? 'token_not_configured'
+          : 'invalid_token';
     logWarn('auth', 'admin access denied', {
       requestId: request.id,
       method: request.method,
       url: request.url,
       ip: request.ip,
-      reason: config.adminToken === '' ? 'token_not_configured' : 'invalid_token',
+      reason,
     });
     return reply.code(401).send({
       error: {
         code: 'unauthorized',
-        message: 'Требуется корректный заголовок X-Admin-Token',
+        message: 'Требуется административный доступ',
       },
     });
   };

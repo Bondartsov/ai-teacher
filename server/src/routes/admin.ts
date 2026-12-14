@@ -34,6 +34,7 @@ import {
 } from '../db';
 import { logInfo, logWarn } from '../logger';
 import { ReorderError, reorderNodes } from '../reorder';
+import { registerAdminUserRoutes } from './admin-users';
 import { matchesNodeQuery } from './search';
 import { validateGraph, type ValidationReport } from '../validate';
 
@@ -438,6 +439,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         }
       });
       scope.addHook('preHandler', adminGuard(ctx.config));
+
+      // ---- Пользователи (волна 3): тот же guard и rate-limit scope ----
+      registerAdminUserRoutes(scope, ctx);
 
       // ---- Ветки ----
       scope.get('/branches', async () => ({ branches: ctx.store.listBranches() }));

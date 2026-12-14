@@ -168,7 +168,8 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
         attemptsCount: summary.count,
         averageScore:
           summary.averageScore === null ? null : Math.round(summary.averageScore * 100) / 100,
-        bestScores: progress.quizPassed,
+        // Источник правды — попытки квизов, а не клиентский quizPassed (N1).
+        bestScores: ctx.store.bestQuizScores(userId),
         activeDays: days.length,
         lastActivityDay: days.length === 0 ? null : (days[days.length - 1]?.day ?? null),
         registeredAt: user.createdAt,

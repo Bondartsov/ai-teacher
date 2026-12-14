@@ -59,6 +59,7 @@ function isCorsOriginAllowed(origin: string | undefined, hosts: ReadonlySet<stri
  */
 const PUBLIC_API_ROUTES = new Set([
   'GET /api/health',
+  'HEAD /api/health',
   'POST /api/auth/register',
   'POST /api/auth/login',
   'POST /api/auth/logout',

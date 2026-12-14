@@ -19,7 +19,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { isAdminRequest } from './auth';
+import { isAdminToken } from './auth';
 import { DEFAULT_CORS_HOSTS, parseHostList, type Config } from './config';
 import type { SessionWithUser, Store, UserRole } from './db';
 import { parseCookies, serializeCookie } from './http/cookies';
@@ -185,7 +185,8 @@ export async function sessionPlugin(app: FastifyInstance, deps: SessionDeps): Pr
       return;
     }
     // Валидный админ-токен освобождён от CSRF: админка ходит с ним, не с cookie.
-    if (isAdminRequest(deps.config, request)) {
+    // Только токен, не admin-сессия: cookie-сессию защищаем от CSRF всегда.
+    if (isAdminToken(deps.config, headerValue(request.headers['x-admin-token']))) {
       return;
     }
 
@@ -201,7 +202,13 @@ export async function sessionPlugin(app: FastifyInstance, deps: SessionDeps): Pr
       });
     }
 
+    // Выход освобождён от CSRF-маркера: форсированный разлогин — низкий риск,
+    // а повторный logout после отзыва сессии обязан оставаться идемпотентным.
+    const isLogout =
+      request.method.toUpperCase() === 'POST' &&
+      (request.url.split('?')[0] ?? '') === '/api/auth/logout';
     if (
+      !isLogout &&
       request.user !== null &&
       headerValue(request.headers['x-requested-with'])?.toLowerCase() !== 'fetch'
     ) {

@@ -266,6 +266,24 @@ describe('выход', () => {
     expect(second.statusCode).toBe(204);
   });
 
+  it('N2: logout cookie без X-Requested-With → 204 (CSRF-exempt)', async () => {
+    const auth = await registerAndLogin(app, 'Logout-NoHeader');
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { cookie: auth.cookie },
+    });
+    expect(response.statusCode).toBe(204);
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: auth.cookie },
+    });
+    expect(me.statusCode).toBe(401);
+  });
+
   it('logout-all отзывает все сессии пользователя', async () => {
     const auth = await registerAndLogin(app, 'Multi-User');
     const secondLogin = await login('Multi-User', DEFAULT_TEST_CREDENTIAL);
@@ -352,6 +370,41 @@ describe('claim прогресса', () => {
     });
     expect(second.statusCode).toBe(409);
     expect(second.json().error.code).toBe('already_claimed');
+  });
+
+  it('N4: конкурентные claim — один 200, другой 409, без двойного мерджа', async () => {
+    const auth = await registerAndLogin(app, 'Claim-Race');
+
+    const claimPayload = {
+      progress: { completedNodes: ['race-node'], revision: 3 },
+      visits: [utcToday()],
+    };
+    const [first, second] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/claim',
+        headers: authHeaders(auth.cookie),
+        payload: claimPayload,
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/claim',
+        headers: authHeaders(auth.cookie),
+        payload: claimPayload,
+      }),
+    ]);
+
+    const statuses = [first.statusCode, second.statusCode].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+    const conflict = first.statusCode === 409 ? first : second;
+    expect(conflict.json().error.code).toBe('already_claimed');
+
+    const progress = await app.inject({
+      method: 'GET',
+      url: '/api/progress',
+      headers: { cookie: auth.cookie },
+    });
+    expect(progress.json().completedNodes).toEqual(['race-node']);
   });
 
   it('невалидный или будущий день визита → 400', async () => {
@@ -478,11 +531,44 @@ describe('статистика и попытки', () => {
     expect(body.nodesTotal).toBe(1);
     expect(body.attemptsCount).toBe(2);
     expect(body.averageScore).toBe(82);
-    expect(body.bestScores).toEqual({ n1: 80 });
+    // N1: bestScores — из quiz_attempts (79, 85), а не из progress.quizPassed (80).
+    expect(body.bestScores).toEqual({ n1: 85 });
     expect(body.activeDays).toBe(1);
     expect(body.lastActivityDay).toBe(utcToday());
     expect(typeof body.registeredAt).toBe('string');
     expect(typeof body.lastLoginAt).toBe('string');
+  });
+
+  it('N5: ноль попыток → averageScore=null; повторная активность в тот же день идемпотентна', async () => {
+    const auth = await registerAndLogin(app, 'Stats-Empty');
+
+    const empty = await app.inject({
+      method: 'GET',
+      url: '/api/me/stats',
+      headers: { cookie: auth.cookie },
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json().attemptsCount).toBe(0);
+    expect(empty.json().averageScore).toBeNull();
+    expect(empty.json().bestScores).toEqual({});
+
+    for (let index = 0; index < 2; index += 1) {
+      const activity = await app.inject({
+        method: 'POST',
+        url: '/api/activity',
+        headers: authHeaders(auth.cookie),
+        payload: { day: utcToday() },
+      });
+      expect(activity.statusCode).toBe(204);
+    }
+
+    const after = await app.inject({
+      method: 'GET',
+      url: '/api/me/stats',
+      headers: { cookie: auth.cookie },
+    });
+    expect(after.json().activeDays).toBe(1);
+    expect(after.json().lastActivityDay).toBe(utcToday());
   });
 
   it('попытка по несуществующему узлу → 404, активность в будущем → 400', async () => {
@@ -557,6 +643,11 @@ describe('gate /api/*', () => {
     const health = await app.inject({ method: 'GET', url: '/api/health' });
     expect(health.statusCode).toBe(200);
     expect(health.json().ok).toBe(true);
+
+    // N3: HEAD health тоже публичен (тот же gate, без тела ответа).
+    const headHealth = await app.inject({ method: 'HEAD', url: '/api/health' });
+    expect(headHealth.statusCode).not.toBe(401);
+    expect(headHealth.statusCode).toBe(200);
 
     const treeNoAuth = await app.inject({ method: 'GET', url: '/api/tree' });
     expect(treeNoAuth.statusCode).toBe(401);
