@@ -8,8 +8,8 @@
  * читается один раз при переносе и затем удаляется.
  */
 
-import { emptyProgress } from '@skill-tree/shared';
 import type { ProgressPayload } from '@/lib/types';
+import { normalizeProgress } from '@/lib/api';
 
 export interface PendingSave {
   payload: ProgressPayload;
@@ -42,8 +42,7 @@ function readFromKey(key: string): PendingSave | null {
     const record = parsed as Partial<PendingSave>;
     if (!record.payload || typeof record.payload !== 'object') return null;
     const seq = typeof record.seq === 'number' && Number.isFinite(record.seq) ? record.seq : 0;
-    const base = emptyProgress() as unknown as ProgressPayload;
-    return { payload: { ...base, ...(record.payload as Partial<ProgressPayload>) }, seq };
+    return { payload: normalizeProgress(record.payload), seq };
   } catch {
     return null;
   }

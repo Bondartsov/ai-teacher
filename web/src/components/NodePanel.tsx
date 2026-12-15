@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check, CircleHelp, Lock, Sparkles } from 'lucide-react';
 import { ru } from '@/locales/ru';
@@ -18,6 +18,7 @@ import {
 } from '@/lib/progression';
 import { QUIZ_PASS_THRESHOLD, type NodeDetail, type TreeNode } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useTree } from '@/hooks/useTree';
 import { Markdown } from './Markdown';
 import { NodeModal, type NodeModalTab } from './NodeModal';
@@ -87,14 +88,22 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
   const setNote = useAppStore((state) => state.setNote);
   const recordQuiz = useAppStore((state) => state.recordQuiz);
   const pushToast = useAppStore((state) => state.pushToast);
+  const adminToken = useAppStore((state) => state.adminToken);
+  const authRole = useAuthStore((state) => state.user?.role);
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('theory');
   const [levelUp, setLevelUp] = useState<number | null>(null);
 
   const baseNode = useMemo(() => allNodes.find((node) => node.id === nodeId), [allNodes, nodeId]);
   const xp = totalXp(allNodes, progress.completedNodes);
   const level = computeLevel(xp);
-  /* Гейт считается по узлу из дерева до запроса: закрытый узел не загружается даже по deep-link. */
-  const gateLocked = Boolean(baseNode && nodeState(baseNode, progress, level) === 'locked');
+  const isAdmin = adminToken.length > 0 || authRole === 'admin';
+  /* Админ может открыть черновик/анонс из режима «Черновики» для предпросмотра;
+     обычный читатель заперт до запроса даже по deep-link. */
+  const adminPreview = Boolean(isAdmin && baseNode && baseNode.status !== 'published');
+  const gateLocked = Boolean(
+    baseNode && nodeState(baseNode, progress, level) === 'locked' && !adminPreview,
+  );
   const placeholder = useMemo<NodeDetail | undefined>(() => {
     if (!baseNode) return undefined;
     return {
@@ -201,15 +210,21 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
       if (!node) return;
       // Серверная попытка — fire-and-forget на каждую проверку (успех и провал):
       // локальный прогресс не блокируем, ошибка только в structured log.
-      void recordQuizAttempt(node.id, score).catch((error: unknown) => {
-        log('warn', 'quiz.attempt_record_failed', {
-          nodeId: node.id,
-          score,
-          code: isApiError(error) ? error.code : 'UNKNOWN',
-        });
-      });
+      void (async () => {
+        try {
+          await recordQuizAttempt(node.id, score);
+        } catch (error) {
+          log('warn', 'quiz.attempt_record_failed', {
+            nodeId: node.id,
+            score,
+            code: isApiError(error) ? error.code : 'UNKNOWN',
+          });
+        } finally {
+          void queryClient.invalidateQueries({ queryKey: ['me'] });
+        }
+      })();
     },
-    [node],
+    [node, queryClient],
   );
 
   const handleQuizPassed = useCallback(
@@ -363,9 +378,21 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
         ) : node ? (
           tab === 'theory' ? (
             <>
-              <p>
-                <strong>{ru.node.whatYouLearn}.</strong> {node.summary}
-              </p>
+              {(() => {
+                const summaryText = (node.summary ?? '').trim();
+                const normalizedSummary = summaryText.replace(/\s+/g, ' ');
+                const normalizedContent = node.contentMd.trim().replace(/\s+/g, ' ');
+                // У сидовых узлов summary — первые 220 символов lead, а contentMd
+                // начинается с того же lead: не показываем абзац два раза.
+                if (summaryText === '' || normalizedContent.startsWith(normalizedSummary)) {
+                  return null;
+                }
+                return (
+                  <p>
+                    <strong>{ru.node.whatYouLearn}.</strong> {summaryText}
+                  </p>
+                );
+              })()}
               {requiresTitles.length > 0 ? (
                 <p className="meta">
                   {ru.node.requires}: {requiresTitles.join(' · ')}

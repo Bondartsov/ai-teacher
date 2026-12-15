@@ -13,6 +13,7 @@ import { ru } from '@/locales/ru';
 import { errorMessage, type AdminUserListItem, type AdminUsersListParams } from '@/lib/api';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { AdminEmpty, AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
 import {
   useAdminBlockUser,
@@ -39,6 +40,7 @@ function statusLabel(item: Pick<AdminUserListItem, 'deletedAt' | 'blockedAt'>): 
 
 export function UsersAdmin() {
   const pushToast = useAppStore((state) => state.pushToast);
+  const currentUserId = useAuthStore((state) => state.user?.id);
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('active');
@@ -71,6 +73,7 @@ export function UsersAdmin() {
   const [confirmLogin, setConfirmLogin] = useState('');
 
   const detailUser = detail.data?.user;
+  const isSelf = Boolean(detailUser && currentUserId && detailUser.id === currentUserId);
   useEffect(() => {
     if (!detailUser) return;
     setAliasValue(detailUser.adminAlias ?? '');
@@ -163,7 +166,7 @@ export function UsersAdmin() {
           <AdminEmpty text={ru.admin.users.empty} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="settings-table">
+            <table className="settings-table min-w-[980px]">
               <thead>
                 <tr>
                   <th>{ru.admin.users.colLogin}</th>
@@ -185,7 +188,19 @@ export function UsersAdmin() {
                     onClick={() => setSelectedId(item.id)}
                     style={{ cursor: 'pointer', background: item.id === selectedId ? 'var(--ds-surface-2)' : undefined }}
                   >
-                    <td>{item.login}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="text-left font-medium text-parchment hover:text-brass focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedId(item.id);
+                        }}
+                        aria-label={`${ru.admin.users.detailTitle}: ${item.login}`}
+                      >
+                        {item.login}
+                      </button>
+                    </td>
                     <td>{item.adminAlias ?? '—'}</td>
                     <td>
                       <span className="chip">{statusLabel(item)}</span>
@@ -375,7 +390,7 @@ export function UsersAdmin() {
                     <Check className="h-4 w-4" aria-hidden="true" />
                     {ru.admin.users.unblock}
                   </button>
-                ) : (
+                ) : isSelf ? null : (
                   <button
                     type="button"
                     className="btn btn-secondary border-bad/30 text-bad"
@@ -415,7 +430,7 @@ export function UsersAdmin() {
                 </button>
               </div>
 
-              {!detailUser.deletedAt ? (
+              {!detailUser.deletedAt && !isSelf ? (
                 <form
                   className="mt-5 flex flex-wrap items-end gap-3"
                   onSubmit={(event) => {

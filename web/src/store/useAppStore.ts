@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { emptyProgress } from '@skill-tree/shared';
-import { getProgress, putProgress, isApiError } from '@/lib/api';
+import { getProgress, putProgress, isApiError, normalizeProgress } from '@/lib/api';
 import { claimProgress } from '@/lib/auth';
 import { clearAdminToken, readAdminToken, writeAdminToken } from '@/lib/adminToken';
 import { clearLegacyVisits, getLegacyVisits, recordVisit } from '@/lib/visits';
+import { queryClient } from '@/lib/queryClient';
 import {
   clearLegacyPending,
   clearPending,
@@ -36,8 +37,7 @@ function normalizeMirror(raw: string | null): ProgressPayload | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
-    const base = emptyProgress() as unknown as ProgressPayload;
-    return { ...base, ...(parsed as Partial<ProgressPayload>) } as ProgressPayload;
+    return normalizeProgress(parsed);
   } catch {
     return null;
   }
@@ -113,7 +113,6 @@ interface AppState {
   hydrate: (userId: string, options?: { force?: boolean }) => Promise<void>;
   /** Сброс прогресса при выходе: прогресс пуст, текущего пользователя нет. */
   resetForSignOut: () => void;
-  reloadProgress: () => Promise<void>;
   retrySave: () => void;
 
   selectBranch: (branchId: string | null) => void;
@@ -140,11 +139,22 @@ export const useAppStore = create<AppState>((set, get) => {
   let queued: ProgressPayload | null = null;
   let queuedUserId: string | null = null;
   let flushing = false;
+  let flushToken = 0;
+  let hydrateToken = 0;
+  let contextEpoch = 0;
   let seq = 0;
   let currentUserId: string | null = null;
   // Claim в полёте — по userId: hydrate другого пользователя не должен
   // подхватить чужой промис (N5 волны 4).
   const claimInFlightByUser = new Map<string, Promise<void>>();
+
+  /** Сброс пользовательского контекста: старые async-операции теряют право на state. */
+  const invalidateUserContext = (): void => {
+    contextEpoch += 1;
+    hydrateToken += 1;
+    flushToken += 1;
+    flushing = false;
+  };
 
   const flush = async (): Promise<void> => {
     if (flushing) return;
@@ -157,34 +167,43 @@ export const useAppStore = create<AppState>((set, get) => {
     queued = null;
     queuedUserId = null;
     flushing = true;
+    const myToken = ++flushToken;
+    const myEpoch = contextEpoch;
+    const isCurrent = () => myEpoch === contextEpoch && currentUserId === userId;
     const sentSeq = seq;
     try {
       const saved = await putProgress(payload);
-      seq = Math.max(seq, saved.revision ?? 0);
       // Зеркало = серверный merged-ответ, а не локальный payload (F-14m).
       writeMirror(userId, saved);
       // Не удаляем более свежий pending, появившийся во время запроса.
       clearPending(userId, sentSeq);
+      if (!isCurrent()) {
+        // Пока запрос летел, пользователь вышел/сменился — чужой state не трогаем.
+        return;
+      }
+      seq = Math.max(seq, saved.revision ?? 0);
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
-      } else if (currentUserId === userId) {
+      } else {
         // Сервер мог вернуть пустой снимок после admin reset — применяем его.
         set({ progress: saved, sync: 'saved' });
-      } else {
-        set({ sync: 'saved' });
       }
     } catch {
       // Сервер недоступен: сохраняем и зеркало, и НЕсинхронизированный Payload.
       writeMirror(userId, payload);
       writePending(userId, payload, sentSeq);
+      if (!isCurrent()) return;
       if (!queued) {
         queued = payload;
         queuedUserId = userId;
       }
       set({ sync: 'error' });
     } finally {
-      flushing = false;
+      if (myToken === flushToken) {
+        flushing = false;
+      }
     }
   };
 
@@ -286,6 +305,7 @@ export const useAppStore = create<AppState>((set, get) => {
       queuedUserId = null;
       seq = 0;
       currentUserId = null;
+      invalidateUserContext();
       claimInFlightByUser.clear();
       set({
         progress: emptyProgressState(),
@@ -301,9 +321,13 @@ export const useAppStore = create<AppState>((set, get) => {
       // force — повторный логин того же пользователя в той же SPA-сессии
       // после logout: стор уже hydrated, но прогресс нужно перечитать.
       if (!switched && options?.force !== true && (get().hydrated || get().hydrating)) return;
+      const myHydrate = ++hydrateToken;
+      const myEpoch = contextEpoch;
       currentUserId = userId;
       if (switched) {
-        // Смена пользователя: чужой прогресс не должен мелькать в UI.
+        // Смена пользователя: чужой прогресс не должен мелькать в UI,
+        // а старые запросы прошлого пользователя теряют доступ к state.
+        invalidateUserContext();
         if (saveTimer !== null) {
           window.clearTimeout(saveTimer);
           saveTimer = null;
@@ -311,18 +335,28 @@ export const useAppStore = create<AppState>((set, get) => {
         queued = null;
         queuedUserId = null;
         seq = 0;
-        set({ progress: emptyProgressState(), hydrated: false, sync: 'idle' });
+        set({ progress: emptyProgressState(), hydrated: false, hydrating: true, sync: 'idle' });
+      } else {
+        set({ hydrating: true });
       }
-      set({ hydrating: true });
+      // После invalidateUserContext() в switched-ветке берём актуальные токены.
+      const effectiveHydrate = switched ? hydrateToken : myHydrate;
+      const effectiveEpoch = switched ? contextEpoch : myEpoch;
+      const isCurrent = () =>
+        effectiveHydrate === hydrateToken &&
+        effectiveEpoch === contextEpoch &&
+        currentUserId === userId;
       try {
         // Claim строго ДО GET progress: серверный мердж применится к снимку,
         // затем обычный hydrate подтянет уже merged-состояние.
         await runClaimIfNeeded(userId);
+        if (!isCurrent()) return;
 
         const pending = readPending(userId);
         // Replay через серверный merge: правки не теряются, даже если сервер
         // был недоступен в момент сохранения.
         const progress = pending ? await putProgress(pending.payload) : await getProgress();
+        if (!isCurrent()) return;
         seq = Math.max(seq, pending?.seq ?? 0, progress.revision ?? 0);
         // Если во время replay появились новые правки, их pending останется.
         clearPending(userId, pending?.seq);
@@ -330,6 +364,7 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ progress, hydrated: true, hydrating: false, sync: queued ? 'saving' : 'saved' });
         if (queued) scheduleSave(queued);
       } catch {
+        if (!isCurrent()) return;
         set({
           progress: readMirror(userId) ?? emptyProgressState(),
           hydrated: true,
@@ -337,17 +372,9 @@ export const useAppStore = create<AppState>((set, get) => {
           sync: 'error',
         });
       } finally {
-        recordVisit(userId);
-      }
-    },
-
-    reloadProgress: async () => {
-      try {
-        const progress = await getProgress();
-        if (currentUserId !== null) writeMirror(currentUserId, progress);
-        set({ progress, sync: 'saved' });
-      } catch {
-        set({ sync: 'error' });
+        if (effectiveEpoch === contextEpoch && currentUserId === userId) {
+          recordVisit(userId);
+        }
       }
     },
 

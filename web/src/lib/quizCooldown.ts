@@ -4,15 +4,10 @@
  */
 
 const COOLDOWN_PREFIX = 'st:quiz-cooldown:';
-const SKIP_PREFIX = 'st:quiz-skip:';
 export const QUIZ_COOLDOWN_SECONDS = 30;
 
 function cooldownKey(userId: string, nodeId: string): string {
   return `${COOLDOWN_PREFIX}${userId}:${nodeId}`;
-}
-
-function skipKey(userId: string, nodeId: string): string {
-  return `${SKIP_PREFIX}${userId}:${nodeId}`;
 }
 
 function readNumber(key: string): number {
@@ -54,14 +49,4 @@ export function clearCooldown(userId: string, nodeId: string): void {
 
 export function secondsLeft(until: number): number {
   return Math.max(0, Math.ceil((until - Date.now()) / 1000));
-}
-
-/** Пассивка «скип одного вопроса»: ключ по пользователю и узлу. */
-export function hasDailySkip(userId: string, nodeId: string): boolean {
-  const today = new Date().toISOString().slice(0, 10);
-  try {
-    return localStorage.getItem(skipKey(userId, nodeId)) === today;
-  } catch {
-    return false;
-  }
 }

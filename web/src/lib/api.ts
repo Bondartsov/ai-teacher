@@ -366,7 +366,7 @@ function normalizeTree(raw: unknown): TreeResponse {
   };
 }
 
-function normalizeProgress(raw: unknown): ProgressPayload {
+export function normalizeProgress(raw: unknown): ProgressPayload {
   const base = emptyProgress() as unknown as ProgressPayload;
   const value = isRecord(unwrap(raw)) ? (unwrap(raw) as Record<string, unknown>) : {};
   const practiceRaw = isRecord(value.practiceChecklists) ? value.practiceChecklists : {};

@@ -122,7 +122,7 @@ export function Layout() {
 
           <div className="nav-actions">
             <span className="version">V1.0</span>
-            {user ? <span className="meta">{user.login}</span> : null}
+            {user ? <span className="meta nav-user-login" title={user.login}>{user.login}</span> : null}
             {user ? (
               <button type="button" className="btn btn-ghost" onClick={() => void handleSignOut()}>
                 {ru.auth.logout}
@@ -148,7 +148,11 @@ export function Layout() {
               {ru.nav.admin}
             </Link>
           ) : null}
-          {user ? <span className="nav-link">{user.login}</span> : null}
+          {user ? (
+            <span className="nav-link nav-user-mobile" title={user.login}>
+              {user.login}
+            </span>
+          ) : null}
         </div>
       </header>
 

@@ -257,7 +257,11 @@ export function TextsAdmin() {
                         </td>
                         <td className="py-2 font-mono text-[11px] text-faint">{node.version}</td>
                         <td className="py-2 text-right">
-                          <Link to={`/admin/nodes/${node.id}`} className="text-xs text-brass hover:underline">
+                          <Link
+                            to={`/admin/nodes/${node.id}`}
+                            className="text-xs text-brass hover:underline"
+                            onClick={guardLeave}
+                          >
                             {ru.admin.texts.openNode}
                           </Link>
                         </td>

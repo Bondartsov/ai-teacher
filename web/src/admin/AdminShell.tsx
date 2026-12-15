@@ -151,6 +151,8 @@ export function AdminShell() {
   const adminToken = useAppStore((state) => state.adminToken);
   const logoutAdmin = useAppStore((state) => state.logoutAdmin);
   const authUser = useAuthStore((state) => state.user);
+  const authStatus = useAuthStore((state) => state.status);
+  const signOut = useAuthStore((state) => state.signOut);
   // Волна 5: оболочка открывается и по admin-сессии (cookie), без токена.
   // Обычный пользователь/аноним по-прежнему видит TokenGate.
   const sessionAdmin = authUser?.role === 'admin';
@@ -183,12 +185,25 @@ export function AdminShell() {
     navigate('/admin', { replace: true });
   };
 
+  const handleSessionLogout = async () => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) return;
+    await signOut();
+    navigate('/login', { replace: true });
+  };
+
   /** Декларативный роутер: клики по внутренним ссылкам спрашиваем вручную. */
   const guardLeave = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
   };
 
   if (!adminToken && !sessionAdmin) {
+    if (authStatus === 'loading') {
+      return (
+        <div className="grid min-h-screen place-items-center" role="status">
+          <p className="text-sm text-muted">{ru.common.loading}</p>
+        </div>
+      );
+    }
     return (
       <>
         <TokenGate />
@@ -221,8 +236,18 @@ export function AdminShell() {
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {ru.nav.tree}
           </Link>
-          {/* Кнопка выхода из токена: при входе по сессии logout — в Layout. */}
-          {adminToken ? (
+          {/* Выход из admin-сессии завершает и сессию, и токен вкладки; при
+              входе только по токену — просто очищает токен этой вкладки. */}
+          {sessionAdmin ? (
+            <button
+              type="button"
+              onClick={() => void handleSessionLogout()}
+              className="btn btn-sm border-[color:var(--line-strong)]"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              {ru.auth.logout}
+            </button>
+          ) : adminToken ? (
             <button type="button" onClick={handleLogout} className="btn btn-sm border-[color:var(--line-strong)]">
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               {ru.admin.tokenLogout}

@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Database, Download, FileJson, Upload } from 'lucide-react';
 import { ru } from '@/locales/ru';
-import { adminExport, adminImport, errorMessage } from '@/lib/api';
-import { formatBytes } from '@/lib/format';
+import { adminExport, adminImport, errorMessage, isApiError } from '@/lib/api';
+import { formatBytes, formatDate } from '@/lib/format';
 import { isRecord } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminPageHeader, AdminPanel, Field } from './AdminUI';
@@ -14,13 +15,35 @@ function isBundle(value: unknown): boolean {
   return Array.isArray(value.branches) && Array.isArray(value.nodes) && Array.isArray(value.achievements);
 }
 
+/** Достаёт список замечаний валидатора из ApiError.details для показа админу. */
+function importErrorIssues(error: unknown): string[] {
+  if (!isApiError(error) || !isRecord(error.details)) return [];
+  const report = isRecord(error.details.report) ? error.details.report : null;
+  const raw = Array.isArray(report?.issues)
+    ? report.issues
+    : Array.isArray(error.details.issues)
+      ? error.details.issues
+      : [];
+  return raw
+    .filter(isRecord)
+    .slice(0, 12)
+    .map((issue) => {
+      const where = String(issue.entity ?? issue.path ?? '').trim();
+      const message = String(issue.message ?? issue.code ?? '').trim();
+      return where ? `${where}: ${message}` : message;
+    })
+    .filter(Boolean);
+}
+
 /** Экспорт и импорт всего дерева одним JSON-файлом. */
 export function DataAdmin() {
   const pushToast = useAppStore((state) => state.pushToast);
+  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>('merge');
   const [raw, setRaw] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [issues, setIssues] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const parsed: unknown = useMemo(() => {
@@ -40,7 +63,7 @@ export function DataAdmin() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `skill-tree-export-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `skill-tree-export-${formatDate(new Date())}.json`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -55,11 +78,18 @@ export function DataAdmin() {
 
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
-    setRaw(await file.text());
-    setError(null);
+    try {
+      setRaw(await file.text());
+      setError(null);
+      setIssues([]);
+    } catch {
+      setError(ru.admin.data.invalidJson);
+    }
   };
 
   const applyImport = async () => {
+    setError(null);
+    setIssues([]);
     let data: unknown;
     try {
       data = JSON.parse(raw);
@@ -74,6 +104,7 @@ export function DataAdmin() {
     if (mode === 'replace' && !window.confirm(ru.admin.data.replaceConfirm)) return;
 
     setBusy(true);
+    setIssues([]);
     try {
       const result = await adminImport(mode, data);
       pushToast({
@@ -82,9 +113,14 @@ export function DataAdmin() {
         tone: 'success',
       });
       setRaw('');
+      setError(null);
       if (fileRef.current) fileRef.current.value = '';
+      void queryClient.invalidateQueries({ queryKey: ['admin'] });
+      void queryClient.invalidateQueries({ queryKey: ['tree'] });
+      void queryClient.invalidateQueries({ queryKey: ['node'] });
     } catch (importError) {
       setError(errorMessage(importError));
+      setIssues(importErrorIssues(importError));
       pushToast({ title: ru.toasts.adminError, description: errorMessage(importError), tone: 'error' });
     } finally {
       setBusy(false);
@@ -154,7 +190,16 @@ export function DataAdmin() {
           ) : null}
 
           {error ? (
-            <p className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">{error}</p>
+            <div className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
+              <p>{error}</p>
+              {issues.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-4">
+                  {issues.map((issue, index) => (
+                    <li key={`${index}-${issue}`}>{issue}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           ) : null}
 
           <button

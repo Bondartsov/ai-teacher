@@ -246,10 +246,15 @@ export function NodeEditor() {
   /** Последний ответ сервера: снимок для no-op сохранения после создания. */
   const lastSavedRef = useRef<NodeDetail | null>(null);
 
-  const existing = useMemo(
-    () => (routeIsNew ? null : (nodes.data ?? []).find((node) => node.id === routeId) ?? null),
-    [nodes.data, routeId, routeIsNew],
-  );
+  const existing = useMemo(() => {
+    if (routeIsNew) return null;
+    const found = (nodes.data ?? []).find((node) => node.id === routeId) ?? null;
+    if (found) return found;
+    // Сразу после создания список мог ещё не перечитаться — держим последний
+    // ответ сервера, чтобы переход на /admin/nodes/:id не показал «Не найдено».
+    if (lastSavedRef.current && lastSavedRef.current.id === routeId) return lastSavedRef.current;
+    return null;
+  }, [nodes.data, routeId, routeIsNew]);
 
   const editingId = existing?.id ?? createdId ?? (routeIsNew ? null : routeId);
 
@@ -422,7 +427,10 @@ export function NodeEditor() {
     setConflict(null);
     setError(null);
     syncedKeyRef.current = saved.id;
-    if (isNew) setCreatedId(saved.id);
+    if (isNew) {
+      setCreatedId(saved.id);
+      navigate(`/admin/nodes/${encodeURIComponent(saved.id)}`, { replace: true });
+    }
     clearNodeDraft(saved.id);
     setDirty(false);
     pushToast({ title: ru.common.saved, tone: 'success' });
@@ -834,7 +842,7 @@ export function NodeEditor() {
                 // Превью — только общий `<Markdown>`: тот же рендерер и санитизация,
                 // что на публичной странице (без max-height и тёмной темы редактора).
                 <div className="space-y-4">
-                  <Markdown source={form.contentMd} emptyText={ru.admin.nodes.quizEmpty} />
+                  <Markdown source={form.contentMd} emptyText={ru.node.emptyContent} />
                   <Markdown source={form.practiceMd} />
                   <Markdown source={form.resourcesMd} />
                   <p className="mt-3 text-[11px] text-faint">{ru.admin.nodes.previewNote}</p>
@@ -970,6 +978,7 @@ export function NodeEditor() {
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm px-1.5"
+                            disabled={quizDrafts.length >= QUIZ_MAX_QUESTIONS}
                             onClick={() =>
                               applyQuiz([
                                 ...quizDrafts.slice(0, index + 1),

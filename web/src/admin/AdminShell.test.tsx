@@ -40,7 +40,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setDirty(false);
+  window.sessionStorage.clear();
   useAuthStore.setState({ user: null, status: 'loading' });
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -54,6 +56,7 @@ function renderShell() {
             <Route index element={<p>дашборд</p>} />
             <Route path="nodes" element={<p>страница узлов</p>} />
           </Route>
+          <Route path="/login" element={<p>страница входа</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -102,5 +105,32 @@ describe('AdminShell', () => {
 
     expect(await screen.findByLabelText(ru.admin.tokenLabel)).toBeTruthy();
     expect(screen.queryByText('дашборд')).toBeNull();
+  });
+
+  it('пока auth status=loading, показывает загрузку вместо TokenGate', () => {
+    useAppStore.setState({ adminToken: '' });
+    useAuthStore.setState({ user: null, status: 'loading' });
+
+    renderShell();
+
+    expect(screen.queryByLabelText(ru.admin.tokenLabel)).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain(ru.common.loading);
+  });
+
+  it('админ по сессии выходит: очищает токен вкладки и уходит на /login', async () => {
+    useAppStore.setState({ adminToken: '' });
+    window.sessionStorage.setItem('st:admin-token', 'tab-token');
+    useAuthStore.setState({
+      user: { id: 'a1', login: 'root', role: 'admin', createdAt: '2026-01-01T00:00:00.000Z' },
+      status: 'authenticated',
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: ru.auth.logout }));
+
+    expect(await screen.findByText('страница входа')).toBeTruthy();
+    expect(window.sessionStorage.getItem('st:admin-token')).toBeNull();
+    expect(useAuthStore.getState().status).toBe('anonymous');
   });
 });

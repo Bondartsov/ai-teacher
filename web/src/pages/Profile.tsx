@@ -54,11 +54,13 @@ export function Profile() {
     queryKey: ['me', 'stats'],
     queryFn: ({ signal }) => getMyStats(signal),
     enabled: Boolean(user),
+    staleTime: 0,
   });
   const attemptsQuery = useQuery({
     queryKey: ['me', 'attempts'],
     queryFn: ({ signal }) => listMyAttempts(50, signal),
     enabled: Boolean(user),
+    staleTime: 0,
   });
   const serverStats = statsQuery.data;
 

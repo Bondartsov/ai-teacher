@@ -98,4 +98,27 @@ describe('pendingSave', () => {
     expect(readPending('user-1')).toBeNull();
     expect(() => clearPending('user-1', 1)).not.toThrow();
   });
+
+  it('повреждённый payload нормализуется и не роняет чтение pending', () => {
+    data.set(
+      pendingKeyForUser('user-1'),
+      JSON.stringify({
+        payload: {
+          notes: null,
+          completedNodes: 'not-an-array',
+          practiceChecklists: { n1: null },
+          quizPassed: { n1: 'bad' },
+          revision: '5',
+        },
+        seq: 4,
+      }),
+    );
+    const read = readPending('user-1');
+    expect(read?.seq).toBe(4);
+    expect(read?.payload.notes).toEqual({});
+    expect(read?.payload.completedNodes).toEqual([]);
+    expect(read?.payload.practiceChecklists).toEqual({ n1: [] });
+    expect(read?.payload.quizPassed).toEqual({});
+    expect(read?.payload.revision).toBe(0);
+  });
 });

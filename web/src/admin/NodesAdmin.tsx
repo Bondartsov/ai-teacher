@@ -90,7 +90,8 @@ export function NodesAdmin() {
       void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.nodes });
       void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.validate });
       void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.progress });
-      void queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.tree });
+      // Инвалидируем и публичное дерево, и полное: после reorder изменились ID.
+      void queryClient.invalidateQueries({ queryKey: ['tree'] });
     },
   });
 

@@ -116,4 +116,17 @@ describe('401-сброс auth (N4)', () => {
     expect(queryClient.getQueryData(['me', 'stats'])).toBeUndefined();
     expect(queryClient.getQueryData(['me', 'attempts'])).toBeUndefined();
   });
+
+  it('signOut очищает админ-токен вкладки и React Query кэш', async () => {
+    window.sessionStorage.setItem('st:admin-token', 'tab-admin-token');
+    useAppStore.setState({ adminToken: 'tab-admin-token' });
+    queryClient.setQueryData(['me', 'stats'], { xp: 10 });
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+
+    await useAuthStore.getState().signOut();
+
+    expect(window.sessionStorage.getItem('st:admin-token')).toBeNull();
+    expect(useAppStore.getState().adminToken).toBe('');
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
 });

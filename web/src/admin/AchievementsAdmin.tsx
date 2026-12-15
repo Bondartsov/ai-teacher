@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBeforeUnload } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FilePlus2, Save, Trash2 } from 'lucide-react';
 import { ru } from '@/locales/ru';
@@ -12,6 +12,7 @@ import {
 import type { Achievement, AchievementInput } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminEmpty, AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
+import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { useAdminAchievements } from './hooks';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -27,6 +28,28 @@ function emptyAchievement(): AchievementInput {
   };
 }
 
+function sameAchievementInput(left: AchievementInput, right: AchievementInput): boolean {
+  return (
+    (left.id ?? '') === (right.id ?? '') &&
+    left.title === right.title &&
+    (left.description ?? '') === (right.description ?? '') &&
+    (left.icon ?? '') === (right.icon ?? '') &&
+    left.conditionJson === right.conditionJson &&
+    left.hidden === right.hidden
+  );
+}
+
+function toInput(item: Achievement): AchievementInput {
+  return {
+    id: item.id,
+    title: item.title,
+    description: item.description ?? '',
+    icon: item.icon ?? '',
+    conditionJson: item.conditionJson,
+    hidden: item.hidden,
+  };
+}
+
 /** CRUD достижений: список слева, форма выбранного/нового справа. */
 export function AchievementsAdmin() {
   const achievements = useAdminAchievements();
@@ -34,7 +57,9 @@ export function AchievementsAdmin() {
   const pushToast = useAppStore((state) => state.pushToast);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<AchievementInput>(emptyAchievement());
+  const [initial, setInitial] = useState<AchievementInput>(emptyAchievement());
   const [error, setError] = useState<string | null>(null);
+  const syncedKeyRef = useRef<string | null>(null);
 
   const selected = useMemo(
     () => (achievements.data ?? []).find((item) => item.id === selectedId) ?? null,
@@ -42,28 +67,41 @@ export function AchievementsAdmin() {
   );
 
   useEffect(() => {
-    if (selected) {
-      setForm({
-        id: selected.id,
-        title: selected.title,
-        description: selected.description ?? '',
-        icon: selected.icon ?? '',
-        conditionJson: selected.conditionJson,
-        hidden: selected.hidden,
-      });
-    } else {
-      setForm(emptyAchievement());
-    }
+    const key = selected ? selected.id : '__new__';
+    if (syncedKeyRef.current === key) return;
+    syncedKeyRef.current = key;
+    const next = selected ? toInput(selected) : emptyAchievement();
+    setForm(next);
+    setInitial(next);
   }, [selected]);
 
+  const dirty = useMemo(() => !sameAchievementInput(form, initial), [form, initial]);
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty]);
+  const handleBeforeUnload = useCallback(
+    (event: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    },
+    [dirty],
+  );
+  useBeforeUnload(handleBeforeUnload);
+  const guardLeave = (event: { preventDefault: () => void }) => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
+  };
+
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (input: AchievementInput) =>
       selected
-        ? adminUpdateAchievement(selected.id, form)
-        : adminCreateAchievement(form),
-    onSuccess: () => {
+        ? adminUpdateAchievement(selected.id, input)
+        : adminCreateAchievement(input),
+    onSuccess: (_saved, input) => {
+      setInitial(input);
       pushToast({ title: ru.toasts.adminSaved, tone: 'success' });
-      setSelectedId(form.id ?? null);
+      setSelectedId(input.id ?? null);
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
       void queryClient.invalidateQueries({ queryKey: ['tree'] });
     },
@@ -101,7 +139,7 @@ export function AchievementsAdmin() {
       return;
     }
     setError(null);
-    save.mutate();
+    save.mutate(form);
   };
 
   return (
@@ -224,7 +262,7 @@ export function AchievementsAdmin() {
                 {ru.common.delete}
               </button>
             ) : null}
-            <Link to="/admin" className="btn btn-ghost btn-sm">{ru.common.back}</Link>
+            <Link to="/admin" className="btn btn-ghost btn-sm" onClick={guardLeave}>{ru.common.back}</Link>
           </div>
         </AdminPanel>
       </div>

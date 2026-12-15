@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBeforeUnload, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { ru } from '@/locales/ru';
@@ -7,6 +7,7 @@ import { adminCreateBranch, adminDeleteBranch, adminUpdateBranch, errorMessage }
 import type { Branch, BranchInput, BranchStatus, TreeResponse } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel, Field } from './AdminUI';
+import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { ADMIN_KEYS, useAdminBranches, useAdminNodes } from './hooks';
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -42,6 +43,21 @@ function toInput(branch: Branch): BranchInput {
   };
 }
 
+function sameBranchInput(left: BranchInput, right: BranchInput): boolean {
+  return (
+    (left.id ?? '') === (right.id ?? '') &&
+    left.title === right.title &&
+    left.icon === right.icon &&
+    left.color === right.color &&
+    left.description === right.description &&
+    left.positionX === right.positionX &&
+    left.positionY === right.positionY &&
+    left.requiredLevel === right.requiredLevel &&
+    left.status === right.status &&
+    left.sortOrder === right.sortOrder
+  );
+}
+
 export function BranchEditor() {
   const { id } = useParams<{ id: string }>();
   const isNew = !id || id === 'new';
@@ -51,17 +67,50 @@ export function BranchEditor() {
   const branches = useAdminBranches();
   const nodes = useAdminNodes();
   const [form, setForm] = useState<BranchInput>(emptyBranch(0));
+  const [initial, setInitial] = useState<BranchInput>(emptyBranch(0));
   const [error, setError] = useState<string | null>(null);
+  const syncedKeyRef = useRef<string | null>(null);
 
   const existing = useMemo(
     () => (isNew ? null : (branches.data ?? []).find((branch) => branch.id === id) ?? null),
     [branches.data, id, isNew],
   );
 
+  // Форма инициализируется один раз на id (или на новый черновик) и не
+  // перезаписывается фоновым refetch списка — ввод пользователя сохраняется.
   useEffect(() => {
-    if (existing) setForm(toInput(existing));
-    else if (isNew) setForm(emptyBranch((branches.data?.length ?? 0) + 1));
-  }, [existing, isNew, branches.data?.length]);
+    if (!isNew) {
+      if (!existing || syncedKeyRef.current === existing.id) return;
+      const next = toInput(existing);
+      setForm(next);
+      setInitial(next);
+      syncedKeyRef.current = existing.id;
+      return;
+    }
+    if (!branches.data || syncedKeyRef.current === '__new__') return;
+    const blank = emptyBranch(branches.data.length + 1);
+    setForm(blank);
+    setInitial(blank);
+    syncedKeyRef.current = '__new__';
+  }, [existing, isNew, branches.data]);
+
+  const dirty = useMemo(() => !sameBranchInput(form, initial), [form, initial]);
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty]);
+  const handleBeforeUnload = useCallback(
+    (event: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    },
+    [dirty],
+  );
+  useBeforeUnload(handleBeforeUnload);
+  const guardLeave = (event: { preventDefault: () => void }) => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
+  };
 
   const set = <K extends keyof BranchInput>(key: K, value: BranchInput[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -179,7 +228,7 @@ export function BranchEditor() {
         <AdminPageHeader title={ru.admin.branches.edit} />
         <AdminPanel>
           <p className="text-sm text-muted">{ru.errors.notFound}</p>
-          <Link to="/admin/branches" className="btn btn-sm mt-4">
+          <Link to="/admin/branches" className="btn btn-sm mt-4" onClick={guardLeave}>
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             {ru.admin.nav.branches}
           </Link>
@@ -195,7 +244,7 @@ export function BranchEditor() {
         lead={ru.admin.branches.lead}
         actions={
           <>
-            <Link to="/admin/branches" className="btn btn-ghost btn-sm">
+            <Link to="/admin/branches" className="btn btn-ghost btn-sm" onClick={guardLeave}>
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               {ru.common.back}
             </Link>
@@ -311,7 +360,7 @@ export function BranchEditor() {
               <Save className="h-4 w-4" aria-hidden="true" />
               {save.isPending ? ru.common.saving : ru.common.save}
             </button>
-            <Link to="/admin/branches" className="btn">
+            <Link to="/admin/branches" className="btn" onClick={guardLeave}>
               {ru.common.cancel}
             </Link>
             {!isNew ? (

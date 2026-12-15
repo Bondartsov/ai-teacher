@@ -505,7 +505,9 @@ export function Home() {
       const next = new URLSearchParams();
       if (branchId) next.set('branch', branchId);
       if (nodeId) next.set('node', nodeId);
-      setSearchParams(next, { replace: true });
+      // push, а не replace: история браузера должна отражать открытие/закрытие
+      // ветви и узла, а эффект ниже синхронизирует state при back/forward.
+      setSearchParams(next);
     },
     [setSearchParams],
   );
@@ -515,6 +517,7 @@ export function Home() {
   useEffect(() => {
     if (!data) return;
     const nodeParam = searchParams.get('node');
+    const branchParam = searchParams.get('branch');
     if (nodeParam) {
       const found = nodes.find((node) => node.id === nodeParam);
       if (found) {
@@ -523,11 +526,17 @@ export function Home() {
         return;
       }
     }
-    const branchParam = searchParams.get('branch');
+    // В URL нет актуального узла — закрываем модалку даже при переходе по
+    // ссылке «Древо» из шапки, когда меняется только searchParams.
+    closeNode();
     if (branchParam) {
       const found = branches.find((branch) => branch.id === branchParam);
-      if (found) selectBranch(found.id);
+      if (found) {
+        selectBranch(found.id);
+        return;
+      }
     }
+    selectBranch(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsKey, data]);
 

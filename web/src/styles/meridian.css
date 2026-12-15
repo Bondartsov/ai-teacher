@@ -64,6 +64,12 @@
     .meridian .nav-link { font-size: 13.5px; color: var(--ds-muted); transition: color 0.15s ease; }
     .meridian .nav-link:hover { color: var(--ds-fg); }
     .meridian .nav-actions { display: flex; align-items: center; gap: 10px; margin-left: 26px; }
+    .meridian .nav-user-login { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meridian .nav-user-mobile { flex-shrink: 0; }
+    @media (max-width: 920px) {
+      .meridian .nav-user-login { display: none; }
+      .meridian .nav-actions { gap: 8px; margin-left: auto; }
+    }
     .meridian .version {
       font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em;
       color: var(--ds-muted); border: 1px solid var(--ds-border); border-radius: 999px;
@@ -126,7 +132,9 @@
 
     .meridian .orbit-wrap { display: flex; flex-direction: column; gap: 14px; justify-self: end; width: 100%; max-width: 430px; }
     .meridian .orbit-cap { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ds-faint); }
-    .meridian .orbit { position: relative; aspect-ratio: 1 / 1; width: 100%; }
+    /* Вращающийся квадрат орбиты не должен расширять viewport на мобильных:
+       иначе fixed-слои (drawer/modal/toast) считаются от раздутой ширины. */
+    .meridian .orbit { position: relative; aspect-ratio: 1 / 1; width: 100%; overflow: hidden; }
     .meridian .orbit-ring { position: absolute; border-radius: 50%; border: 1px solid var(--ds-border); }
     .meridian .orbit-ring.r1 { inset: 0; }
     .meridian .orbit-ring.r2 { inset: 13%; border-style: dashed; border-color: var(--ds-border-strong); }
@@ -805,18 +813,6 @@
     .meridian .pagefoot { padding-block: 34px; border-top: 1px solid var(--ds-border); }
     .meridian .pagefoot .row-between { flex-wrap: wrap; gap: 12px; }
     .meridian .pagefoot .meta { font-size: 10.5px; }
-
-    
-    .meridian .toast {
-      position: fixed; left: 50%; bottom: 24px; z-index: 200;
-      transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
-      background: var(--ds-surface); border: 1px solid var(--ds-border-strong); border-radius: 10px;
-      padding: 10px 16px; box-shadow: 0 18px 50px -18px var(--ds-shadow);
-      font-family: var(--font-mono); font-size: 11px; color: var(--ds-fg);
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      max-width: calc(100vw - 32px); text-align: center;
-    }
-    .meridian .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
     
     @media (max-width: 1080px) {

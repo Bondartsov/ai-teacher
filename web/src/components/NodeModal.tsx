@@ -244,7 +244,7 @@ export function NodeModal({
                         role="tab"
                         id={`node-tab-${tab.id}`}
                         aria-selected={activeTab === tab.id}
-                        aria-controls={`node-panel-${tab.id}`}
+                        aria-controls={activeTab === tab.id ? panelId : undefined}
                         onClick={() => onTabChange?.(tab.id)}
                       >
                         {tab.label}

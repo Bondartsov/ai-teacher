@@ -72,9 +72,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Выход локально не блокируем: сессия могла уже истечь на сервере.
       logAuthProblem('auth.logout_failed', error);
     }
-    // Только auth store: ключи localStorage не удаляем (pending останется
-    // под своим userId), queryClient чистит вызывающий Layout. In-memory
-    // прогресс сбрасываем сразу — защита в глубину до навигации Layout.
+    // Явный выход завершает оба канала доступа этой вкладки: пользовательскую
+    // сессию и админ-токен, чтобы следующий вход начинался «с чистого листа».
+    useAppStore.getState().logoutAdmin();
+    queryClient.clear();
     set({ user: null, status: 'anonymous' });
     useAppStore.getState().resetForSignOut();
   },

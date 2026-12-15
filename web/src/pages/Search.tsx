@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Loader2, Search as SearchIcon, X } from 'lucide-react';
@@ -38,19 +38,48 @@ export function Search() {
   }, [tree]);
 
   const results = search.data ?? [];
+  const pendingOpenRef = useRef(false);
 
-  const open = (hit: SearchHit) => {
-    openNode(hit.node);
-    const params = new URLSearchParams({ branch: hit.node.branchId, node: hit.node.id });
-    navigate(`/?${params.toString()}`);
-  };
+  const open = useCallback(
+    (hit: SearchHit) => {
+      openNode(hit.node);
+      const params = new URLSearchParams({ branch: hit.node.branchId, node: hit.node.id });
+      navigate(`/?${params.toString()}`);
+    },
+    [navigate, openNode],
+  );
+
+  // Enter при новом запросе открывает первый результат только после ответа
+  // сервера; старый results[0] из прошлого запроса не должен открываться.
+  useEffect(() => {
+    // Ручная правка запроса отменяет отложенное открытие по Enter.
+    pendingOpenRef.current = false;
+  }, [input]);
+
+  useEffect(() => {
+    if (!pendingOpenRef.current) return;
+    if (search.isError) {
+      pendingOpenRef.current = false;
+      return;
+    }
+    if (search.isSuccess && !search.isFetching && query === input.trim()) {
+      pendingOpenRef.current = false;
+      const first = search.data?.[0];
+      if (first) open(first);
+    }
+  }, [search.isError, search.isSuccess, search.isFetching, search.data, query, input, open]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      setQuery(input.trim());
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const next = input.trim();
+    if (next.length < 2) return;
+    if (next === query && !search.isFetching) {
       if (results[0]) open(results[0]);
+      return;
     }
+    pendingOpenRef.current = true;
+    setQuery(next);
   };
 
   return (

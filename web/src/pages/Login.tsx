@@ -38,7 +38,7 @@ export function Login() {
         <p className="mt-2 text-sm leading-6 text-muted">{ru.auth.loginLead}</p>
 
         <form className="surface mt-6 p-6" onSubmit={(event) => void onSubmit(event)}>
-          <Field label={ru.auth.loginField} htmlFor="login-name" required>
+          <Field label={ru.auth.loginField} htmlFor="login-name" hint={ru.auth.loginHint} required>
             <div className="relative">
               <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
               <input
@@ -48,6 +48,10 @@ export function Login() {
                 onChange={(event) => setLoginValue(event.target.value)}
                 className="input h-11 pl-9"
                 autoComplete="username"
+                minLength={3}
+                maxLength={32}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'auth-error' : undefined}
                 required
                 disabled={submitting}
               />
@@ -55,7 +59,7 @@ export function Login() {
           </Field>
 
           <div className="mt-4">
-            <Field label={ru.auth.passwordField} htmlFor="login-password" required>
+            <Field label={ru.auth.passwordField} htmlFor="login-password" hint={ru.auth.passwordHint} required>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
                 <input
@@ -65,6 +69,9 @@ export function Login() {
                   onChange={(event) => setPassword(event.target.value)}
                   className="input h-11 pl-9"
                   autoComplete="current-password"
+                  maxLength={128}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'auth-error' : undefined}
                   required
                   disabled={submitting}
                 />
@@ -83,7 +90,7 @@ export function Login() {
           </label>
 
           {error ? (
-            <p className="mt-4 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
+            <p id="auth-error" className="mt-4 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
               {error}
             </p>
           ) : null}

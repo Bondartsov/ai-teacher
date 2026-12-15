@@ -30,17 +30,3 @@ export function withAlpha(color: string | null | undefined, alpha: number): stri
   const [r, g, b] = rgb;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
-
-export function relativeLuminance(color: string | null | undefined): number {
-  const rgb = parseHex(safeColor(color)) ?? [232, 177, 92];
-  const [r, g, b] = rgb.map((channel) => {
-    const c = channel / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Тёмный или светлый текст поверх цвета ветви. */
-export function inkOn(color: string | null | undefined): string {
-  return relativeLuminance(color) > 0.42 ? '#0b101b' : '#f2eee5';
-}

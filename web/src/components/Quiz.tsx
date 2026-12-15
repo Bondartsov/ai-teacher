@@ -75,7 +75,11 @@ export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onAttempt, on
 
   useEffect(() => {
     if (cooldownUntil <= Date.now()) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNow(now);
+      if (now >= cooldownUntil) window.clearInterval(timer);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [cooldownUntil]);
 
