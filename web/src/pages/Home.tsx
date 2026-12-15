@@ -21,6 +21,7 @@ import {
 import type { Branch, NodeState, TreeNode } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { useTree } from '@/hooks/useTree';
+import { useAuthStore } from '@/store/useAuthStore';
 import { BranchIcon } from '@/components/BranchIcon';
 import { NodePanel } from '@/components/NodePanel';
 
@@ -322,6 +323,8 @@ export function Home() {
   const showDrafts = useAppStore((state) => state.showDrafts);
   const setShowDrafts = useAppStore((state) => state.setShowDrafts);
   const adminToken = useAppStore((state) => state.adminToken);
+  const authRole = useAuthStore((state) => state.user?.role);
+  const canSeeDrafts = adminToken.length > 0 || authRole === 'admin';
 
   const [filter, setFilter] = useState<Filter>('all');
   const [hoveredBranchId, setHoveredBranchId] = useState<string | null>(null);
@@ -770,7 +773,7 @@ export function Home() {
                   </button>
                 ))}
               </div>
-              {adminToken.length > 0 ? (
+              {canSeeDrafts ? (
                 <button
                   type="button"
                   className={`demo-chip${showDrafts ? ' is-active' : ''}`}

@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBeforeUnload } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, FileText } from 'lucide-react';
 import { ru } from '@/locales/ru';
@@ -7,6 +7,7 @@ import { adminBatchText, errorMessage } from '@/lib/api';
 import type { BatchTextFields, BatchTextInput, NodeDetail } from '@/lib/types';
 import { useAppStore } from '@/store/useAppStore';
 import { AdminEmpty, AdminError, AdminLoading, AdminPageHeader, AdminPanel } from './AdminUI';
+import { confirmLeaveDirty, setDirty } from './dirtyGuard';
 import { useAdminNodes } from './hooks';
 
 /** Локальная копия редактируемых полей: версия берётся от серверного снимка. */
@@ -50,10 +51,29 @@ export function TextsAdmin() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const serverSnapshotRef = useRef<Map<string, NodeDetail>>(new Map());
 
   useEffect(() => {
     if (!nodes.data) return;
-    setDrafts(Object.fromEntries(nodes.data.map((node) => [node.id, toDraft(node)])));
+    const list = nodes.data;
+    setDrafts((previous) => {
+      const next: Record<string, Draft> = {};
+      for (const node of list) {
+        const previousServer = serverSnapshotRef.current.get(node.id);
+        const current = previous[node.id];
+        const dirty = Boolean(
+          current &&
+            previousServer &&
+            (current.title !== previousServer.title ||
+              current.summary !== (previousServer.summary ?? '') ||
+              current.contentMd !== previousServer.contentMd),
+        );
+        // Несохранённый локальный ввод переживает фоновый refetch списка.
+        next[node.id] = dirty && current ? current : toDraft(node);
+      }
+      return next;
+    });
+    serverSnapshotRef.current = new Map(list.map((node) => [node.id, node]));
   }, [nodes.data]);
 
   const originals = useMemo(
@@ -83,6 +103,15 @@ export function TextsAdmin() {
     onSuccess: (result) => {
       setError(null);
       setExpanded(null);
+      if (result.updated.length > 0) {
+        setDrafts((previous) => {
+          const next = { ...previous };
+          for (const node of result.updated) {
+            next[node.id] = toDraft(node);
+          }
+          return next;
+        });
+      }
       pushToast({ title: ru.admin.texts.changed(result.count), tone: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
       void queryClient.invalidateQueries({ queryKey: ['tree'] });
@@ -101,6 +130,24 @@ export function TextsAdmin() {
       return row ? { ...current, [id]: { ...row, [key]: value } } : current;
     });
     setError(null);
+  };
+
+  const dirty = changes.length > 0;
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty]);
+  const handleBeforeUnload = useCallback(
+    (event: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    },
+    [dirty],
+  );
+  useBeforeUnload(handleBeforeUnload);
+  const guardLeave = (event: { preventDefault: () => void }) => {
+    if (!confirmLeaveDirty(ru.admin.nodes.unsavedLeave)) event.preventDefault();
   };
 
   const apply = () => {
@@ -124,7 +171,7 @@ export function TextsAdmin() {
         title={ru.admin.texts.title}
         lead={ru.admin.texts.lead}
         actions={
-          <Link to="/admin/nodes" className="btn btn-sm">
+          <Link to="/admin/nodes" className="btn btn-sm" onClick={guardLeave}>
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             {ru.admin.texts.openNodes}
           </Link>

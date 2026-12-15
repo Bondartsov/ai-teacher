@@ -7,6 +7,20 @@ import { describe, expect, it } from 'vitest';
 import { QUIZ_PASS_THRESHOLD } from '@skill-tree/shared';
 import { loadConfig } from '../src/config';
 
+describe('TRUST_PROXY из env', () => {
+  it('по умолчанию выключен; поддерживает true, число hop и список IP', () => {
+    expect(loadConfig({}).trustProxy).toBe(false);
+    expect(loadConfig({ TRUST_PROXY: '' }).trustProxy).toBe(false);
+    expect(loadConfig({ TRUST_PROXY: 'false' }).trustProxy).toBe(false);
+    expect(loadConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true);
+    expect(loadConfig({ TRUST_PROXY: '2' }).trustProxy).toBe(2);
+    expect(loadConfig({ TRUST_PROXY: '127.0.0.1, 10.0.0.1' }).trustProxy).toEqual([
+      '127.0.0.1',
+      '10.0.0.1',
+    ]);
+  });
+});
+
 describe('ADR-001: cookie, TTL и CSRF из env', () => {
   it('по умолчанию Secure выключен, TTL 12/30, csrfOrigins — локальные хосты', () => {
     const config = loadConfig({});

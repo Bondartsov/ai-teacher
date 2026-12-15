@@ -11,7 +11,16 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BranchStatus, Quiz } from '@skill-tree/shared';
 import { loadConfig } from './config';
-import { openStore, type AchievementInput, type BranchInput, type NodeInput, type Store } from './db';
+import {
+  nodeInputFromDetail,
+  openStore,
+  parseQuiz,
+  toNodeDetail,
+  type AchievementInput,
+  type BranchInput,
+  type NodeInput,
+  type Store,
+} from './db';
 import { openSqlite, type SqliteDatabase } from './sqlite';
 import { logError, logInfo, logWarn } from './logger';
 import { QUIZ_BANK } from './quiz-bank';
@@ -236,31 +245,38 @@ export function seedIfEmpty(store: Store): SeedResult {
   };
 }
 
-/** Обновляет только quiz_json и updated_at; прогресс, ветви и достижения не трогает. */
+/**
+ * Обновляет только quiz_json у published-узлов через patchNode: версия,
+ * updated_at и ревизия растут, поэтому ETag/кэш и история не отстают.
+ */
 function applyQuizUpdates(store: Store, candidates: readonly QuizUpdate[]): number {
   if (candidates.length === 0) {
     return 0;
   }
   const now = new Date().toISOString();
-  const statement = store.db.prepare(
-    `UPDATE nodes SET quiz_json = ?, updated_at = ?
-     WHERE id = ? AND status = 'published' AND quiz_json <> ?`,
-  );
   return store.runInTransaction(() => {
     let changed = 0;
     for (const candidate of candidates) {
-      changed += statement.run(candidate.quizJson, now, candidate.id, candidate.quizJson).changes;
+      const row = store.getNode(candidate.id);
+      if (!row || row.status !== 'published' || row.quizJson === candidate.quizJson) {
+        continue;
+      }
+      const input = {
+        ...nodeInputFromDetail(toNodeDetail(row)),
+        quiz: parseQuiz(candidate.quizJson),
+      };
+      changed += store.patchNode(input, row.version, now, 'batch');
     }
     return changed;
   });
 }
 
-/** Dry-run читает существующий файл БД и не открывает хранилище на запись. */
+/** Dry-run читает существующий файл БД в read-only режиме и ничего не пишет. */
 function dryRunQuizCandidates(dbFile: string): QuizUpdate[] {
   if (dbFile === ':memory:' || !existsSync(dbFile)) {
     return [];
   }
-  const db = openSqlite(dbFile);
+  const db = openSqlite(dbFile, { readOnly: true });
   try {
     return listQuizCandidates(db);
   } finally {
@@ -312,13 +328,42 @@ function runQuizCli(args: readonly string[]): void {
   }
 }
 
+const SEED_USAGE = `seed — первичное наполнение дерева (только пустая БД).
+Использование:
+  npm run seed --workspace server
+  npm run seed --workspace server -- --quiz-only [--apply]
+  npm run seed --workspace server -- --help`;
+
+/** Обычный запуск `npm run seed`: применяет сид, если в БД ещё нет ветвей. */
+function runSeedCli(args: readonly string[]): void {
+  if (args.includes('--help') || args.includes('-h')) {
+    process.stdout.write(`${SEED_USAGE}\n`);
+    return;
+  }
+  const config = loadConfig();
+  for (const warning of config.warnings) {
+    logWarn('seed', warning);
+  }
+  const store = openStore(config);
+  try {
+    const result = seedIfEmpty(store);
+    process.stdout.write(
+      `${JSON.stringify({ seeded: result.seeded, branches: result.branches, nodes: result.nodes, achievements: result.achievements })}\n`,
+    );
+  } finally {
+    store.close();
+  }
+}
+
 if (isCliEntry()) {
   try {
     if (process.argv.includes('--quiz-only')) {
       runQuizCli(process.argv.slice(2));
+    } else {
+      runSeedCli(process.argv.slice(2));
     }
   } catch (error) {
-    logError('seed-quiz', 'cli failed', error);
+    logError('seed', 'cli failed', error);
     process.exitCode = 1;
   }
 }

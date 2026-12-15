@@ -19,6 +19,8 @@ interface QuizProps {
   /** Q3: порог сдачи с сервера (1..100), не литерал в компоненте. */
   passThreshold: number;
   bestScore?: number;
+  /** Вызывается на каждую проверку квиза, включая провал (запись попытки). */
+  onAttempt?: (score: number, passed: boolean) => void;
   onPassed: (score: number) => void;
 }
 
@@ -50,7 +52,7 @@ function isCorrect(question: QuizModel, answer: Answer | undefined): boolean {
   return sameSet(selected, expected);
 }
 
-export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: QuizProps) {
+export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onAttempt, onPassed }: QuizProps) {
   const userId = useAuthStore((state) => state.user?.id ?? '');
   const questions = useMemo(() => quiz, [quiz]);
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
@@ -108,7 +110,9 @@ export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: Q
     const percent = quizScorePercent(correct, questions.length);
     setSubmitted(true);
     setScore(percent);
-    if (isQuizPassed(percent, passThreshold)) {
+    const passed = isQuizPassed(percent, passThreshold);
+    onAttempt?.(percent, passed);
+    if (passed) {
       setResult('passed');
       clearCooldown(userId, nodeId);
       setCooldownUntil(0);
@@ -119,7 +123,7 @@ export function Quiz({ nodeId, quiz, passThreshold, bestScore = 0, onPassed }: Q
       setCooldownUntil(until);
       setNow(Date.now());
     }
-  }, [answeredCount, answers, isCooldown, nodeId, onPassed, passThreshold, questions, userId]);
+  }, [answeredCount, answers, isCooldown, nodeId, onAttempt, onPassed, passThreshold, questions, userId]);
 
   const toggleHint = (index: number) => {
     setHints((current) => {

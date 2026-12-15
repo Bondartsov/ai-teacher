@@ -518,10 +518,52 @@ describe('reset-progress и revoke-sessions', () => {
     expect(reset.statusCode).toBe(200);
     expect(reset.json()).toEqual({ ok: true });
 
-    expect(store.getProgress(target.user.id)).toBeNull();
+    const resetProgress = store.getProgress(target.user.id);
+    expect(resetProgress).toMatchObject({
+      completedNodes: [],
+      notes: {},
+      practiceChecklists: {},
+      quizPassed: {},
+      revision: 0,
+    });
+    expect(typeof resetProgress?.resetAt).toBe('string');
     expect(store.countQuizAttempts(target.user.id)).toBe(0);
     expect(store.listActivityDays(target.user.id)).toEqual([]);
     expect(store.findUserById(target.user.id)?.claimedAt).toEqual(expect.any(String));
+
+    // Старый открытый клиент со снимком до сброса не воскрешает данные.
+    const stalePut = await app.inject({
+      method: 'PUT',
+      url: '/api/progress',
+      headers: authHeaders(target.cookie),
+      payload: {
+        completedNodes: ['n1'],
+        notes: { n1: 'старая заметка' },
+        revision: 9,
+        resetAt: null,
+      },
+    });
+    expect(stalePut.statusCode).toBe(200);
+    expect(stalePut.json()).toMatchObject({
+      completedNodes: [],
+      notes: {},
+      resetAt: resetProgress?.resetAt,
+    });
+    expect(store.getProgress(target.user.id)?.completedNodes).toEqual([]);
+
+    // Новый клиент с меткой resetAt сохраняет изменения как обычно.
+    const freshPut = await app.inject({
+      method: 'PUT',
+      url: '/api/progress',
+      headers: authHeaders(target.cookie),
+      payload: {
+        completedNodes: ['n2'],
+        revision: 1,
+        resetAt: resetProgress?.resetAt,
+      },
+    });
+    expect(freshPut.statusCode).toBe(200);
+    expect(freshPut.json().completedNodes).toEqual(['n2']);
 
     // Чужой не тронут.
     expect(store.countQuizAttempts(bystander.user.id)).toBe(1);

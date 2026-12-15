@@ -19,9 +19,12 @@ HOST=127.0.0.1
 DB_PATH=./data/app.db
 LOG_LEVEL=info
 COOKIE_SECURE=0
+# За reverse proxy укажите его IP/подсеть (или число hop'ов), иначе лимиты
+# считаются по IP прокси и становятся общими для всех пользователей:
+# TRUST_PROXY=127.0.0.1
 ```
 
-`COOKIE_SECURE=1` ставит флаг `Secure` на сессионную cookie — включайте при HTTPS; для локального HTTP значение `0` (по умолчанию). Имя переменной — в `.env`, значение секрета в репозиторий не попадает.
+`COOKIE_SECURE=1` ставит флаг `Secure` на сессионную cookie — включайте при HTTPS; для локального HTTP значение `0` (по умолчанию). `TRUST_PROXY` принимает `false`/`true`, число hop'ов или список IP/подсетей через запятую (например, `127.0.0.1` для локального reverse proxy); включайте только когда прокси действительно перезаписывает `X-Forwarded-For`. Имя переменной — в `.env`, значение секрета в репозиторий не попадает.
 
 Разработка (Vite + Fastify):
 
@@ -72,16 +75,16 @@ npm run admin:promote --workspace server -- --login <логин>
 | `npm run build` | Сборка всех workspace |
 | `npm run seed --workspace server` | Повторное применение сида (только на пустой БД) |
 | `npm run admin:promote --workspace server -- --login <логин>` | Повышает пользователя до администратора (идемпотентно) |
-| `npm test` | Прогон Vitest: 282 теста в 38 файлах |
+| `npm test` | Прогон Vitest: 301 тест в 42 файлах |
 
-Проверки текущего `main` зелёные: `npm run typecheck`, `npm test` (282 из 282), `npm run build` и health-check Docker. Конвейер CI описан в `.github/workflows/ci.yml` и запускает typecheck, тесты и сборку.
+Проверки текущего `main` зелёные: `npm run typecheck`, `npm test`, `npm run build`, `npm run verify:sanitize` и health-check Docker. Конвейер CI описан в `.github/workflows/ci.yml` и запускает typecheck, проверку санитайза markdown, тесты и сборку.
 
 ## Устройство
 
 - `shared/` — общие типы и чистые функции прогрессии (`xpForLevel`, `computeLevel`, `isNodeAvailable`).
 - `server/` — Fastify, SQLite (`better-sqlite3`), сид на 12 веток / 141 узел, валидатор дерева, REST API.
 - `web/` — React SPA: самописная радиальная SVG-карта с раскладкой 360°/N по ветвям (орбы ветвей, дуги и градиентные связи), правая панель ветви, центральная модалка узла с вкладками, квизы, профиль, поиск, админка.
-- `docs/phase1-contracts.md` — контракты API, БД, статусов и прогрессии по факту реализации (версия 0.3 от 06.12.2026); источник — текущий `main`.
+- `docs/phase1-contracts.md` — контракты API, БД, статусов и прогрессии по факту реализации (версия 0.4 от 15.12.2026); источник — текущий `main`.
 - `docs/admin-manual.md` — пошаговые действия в админке, подписи сверены с локалью и кодом.
 - `docs/design/skill-tree-visual-v2.md` — фактическая визуализация карты и центральной модалки узла.
 

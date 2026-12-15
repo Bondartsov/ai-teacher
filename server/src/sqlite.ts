@@ -47,6 +47,10 @@ interface BetterDatabase {
   close(): void;
 }
 
+export interface OpenSqliteOptions {
+  readOnly?: boolean;
+}
+
 class BetterSqliteAdapter implements SqliteDatabase {
   readonly driver = 'better-sqlite3' as const;
 
@@ -92,6 +96,7 @@ interface NodeDatabase {
   exec(sql: string): void;
   prepare(sql: string): NodeStatement;
   close(): void;
+  readonly [key: string]: unknown;
 }
 
 class NodeSqliteAdapter implements SqliteDatabase {
@@ -152,7 +157,7 @@ class NodeSqliteAdapter implements SqliteDatabase {
  * Открывает БД, выбирая драйвер: better-sqlite3, при неудаче node:sqlite.
  * Причина fallback логируется (без путей с секретами — путь к БД не секрет).
  */
-export function openSqlite(file: string): SqliteDatabase {
+export function openSqlite(file: string, options: OpenSqliteOptions = {}): SqliteDatabase {
   const require = createRequire(import.meta.url);
 
   try {
@@ -160,12 +165,12 @@ export function openSqlite(file: string): SqliteDatabase {
     const ctor = (typeof loaded === 'function'
       ? loaded
       : (loaded as { default?: unknown }).default) as
-      | (new (path: string) => BetterDatabase)
+      | (new (path: string, options?: { readonly?: boolean }) => BetterDatabase)
       | undefined;
     if (typeof ctor !== 'function') {
       throw new Error('better-sqlite3: конструктор не найден');
     }
-    const db = new ctor(file);
+    const db = new ctor(file, options.readOnly ? { readonly: true } : undefined);
     return new BetterSqliteAdapter(db);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -173,8 +178,10 @@ export function openSqlite(file: string): SqliteDatabase {
   }
 
   try {
-    const loaded = require('node:sqlite') as { DatabaseSync: new (path: string) => NodeDatabase };
-    const db = new loaded.DatabaseSync(file);
+    const loaded = require('node:sqlite') as {
+      DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => NodeDatabase;
+    };
+    const db = new loaded.DatabaseSync(file, options.readOnly ? { readOnly: true } : undefined);
     return new NodeSqliteAdapter(db);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

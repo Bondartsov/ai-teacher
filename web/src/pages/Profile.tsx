@@ -264,15 +264,17 @@ export function Profile() {
                   {ru.profile.activityLead}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleResetVisits}
-                className="icon-btn"
-                title={ru.profile.resetLocal}
-                aria-label={ru.profile.resetLocal}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              {!serverStats ? (
+                <button
+                  type="button"
+                  onClick={handleResetVisits}
+                  className="icon-btn"
+                  title={ru.profile.resetLocal}
+                  aria-label={ru.profile.resetLocal}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
 
             <div className="scroll-x">

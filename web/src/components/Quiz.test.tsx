@@ -164,6 +164,44 @@ describe('Quiz markdown', () => {
     expect(container.querySelector('.quiz-hint')).toBeNull();
   });
 
+  it('onAttempt вызывается и при провале, и при успехе', () => {
+    const quiz: QuizModel[] = [
+      { id: 'q1', type: 'single', q: 'Первый?', options: ['да', 'нет'], answer: 0 },
+    ];
+    const onAttempt = vi.fn();
+    const onPassed = vi.fn();
+    const { container } = render(
+      <Quiz
+        nodeId="attempt-node"
+        passThreshold={80}
+        quiz={quiz}
+        onAttempt={onAttempt}
+        onPassed={onPassed}
+      />,
+    );
+    fireEvent.click(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(onAttempt).toHaveBeenCalledWith(0, false);
+    expect(onPassed).not.toHaveBeenCalled();
+
+    // Кулдаун после провала снимаем локально, чтобы проверить успешную попытку.
+    window.localStorage.clear();
+    cleanup();
+    const second = render(
+      <Quiz
+        nodeId="attempt-node-ok"
+        passThreshold={80}
+        quiz={quiz}
+        onAttempt={onAttempt}
+        onPassed={onPassed}
+      />,
+    );
+    fireEvent.click(second.container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(onAttempt).toHaveBeenCalledWith(100, true);
+    expect(onPassed).toHaveBeenCalledWith(100);
+  });
+
   it('порог приходит пропом: 50% проходит при 50 и не проходит при 80', () => {
     const quiz: QuizModel[] = [
       { id: 'q1', type: 'single', q: 'Первый?', options: ['да', 'нет'], answer: 0 },

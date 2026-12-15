@@ -17,6 +17,7 @@ import {
   QUIZ_MIN_OPTIONS,
   QUIZ_OPTION_MAX,
   QUIZ_Q_MAX,
+  emptyProgress,
   type Achievement,
   type Branch,
 } from '@skill-tree/shared';
@@ -25,6 +26,7 @@ import { z } from 'zod';
 import type { AppContext } from '../app';
 import { adminGuard } from '../auth';
 import {
+  nodeInputFromDetail,
   toNodeDetail,
   type AchievementInput,
   type BranchInput,
@@ -425,6 +427,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const hits = new Map<string, { count: number; resetAt: number }>();
       scope.addHook('onRequest', async (request, reply) => {
         const now = Date.now();
+        if (hits.size > 500) {
+          for (const [ip, hit] of hits) {
+            if (hit.resetAt <= now) hits.delete(ip);
+          }
+        }
         const entry = hits.get(request.ip);
         if (!entry || entry.resetAt <= now) {
           hits.set(request.ip, { count: 1, resetAt: now + 60_000 });
@@ -640,17 +647,23 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         const { id, version } = RevisionParams.parse(request.params);
         const { version: expectedVersion } = RestoreBody.parse(request.body ?? {});
         assertNodeExists(ctx.store, id);
-        if (!ctx.store.getRevision(id, version)) {
+        const revision = ctx.store.getRevision(id, version);
+        if (!revision) {
           throw new HttpError(404, 'not_found', `Ревизия ${version} узла «${id}» не найдена`);
         }
         const current = assertNodeExists(ctx.store, id);
         if (expectedVersion !== current.version) {
           throw versionConflict(current);
         }
+        // Откат — такая же мутация графа: проверяем публикацию и ссылки,
+        // чтобы старый снимок не вернул битую ветку или пустой published-узел.
+        const snapshotInput: NodeInput = { ...nodeInputFromDetail(revision.snapshot), id };
+        assertPublishable(snapshotInput);
 
-        const changed = ctx.store.runInTransaction(() =>
-          ctx.store.restoreRevision(id, version, expectedVersion),
-        );
+        const changed = ctx.store.runInTransaction(() => {
+          assertNodeReferences(ctx.store, snapshotInput);
+          return ctx.store.restoreRevision(id, version, expectedVersion);
+        });
         if (changed === 0) {
           throw versionConflict(assertNodeExists(ctx.store, id));
         }
@@ -665,10 +678,23 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         return toNodeDetail(saved);
       });
 
-      scope.delete('/nodes/:id', async (request) => {
+      scope.delete('/nodes/:id', async (request, reply) => {
         const { id } = IdParams.parse(request.params);
         if (!ctx.store.getNode(id)) {
           throw new HttpError(404, 'not_found', `Узел «${id}» не найден`);
+        }
+        const dependents = ctx.store
+          .listNodes()
+          .filter((row) => toNodeDetail(row).requires.includes(id))
+          .map((row) => row.id);
+        if (dependents.length > 0) {
+          return reply.code(409).send({
+            error: {
+              code: 'node_in_use',
+              message: 'Узел требуется другими узлами. Сначала перенастройте их requires.',
+              details: { nodeIds: dependents },
+            },
+          });
         }
         const removed = ctx.store.deleteNode(id);
         logInfo('admin', 'node deleted', { requestId: request.id, nodeId: id, removed });
@@ -754,7 +780,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
             errors: report.counts.errors,
             warnings: report.counts.warnings,
           });
-          return report;
+          return { ...report, checkedAt: new Date().toISOString() };
         },
       );
 
@@ -893,7 +919,36 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           .object({ userId: z.string().min(1).max(64).optional() })
           .strict()
           .parse(request.body ?? {});
-        const removed = ctx.store.deleteProgress(body.userId);
+        const now = new Date().toISOString();
+        const removed = ctx.store.runInTransaction(() => {
+          if (body.userId !== undefined) {
+            const count = ctx.store.deleteProgress(body.userId);
+            ctx.store.deleteQuizAttempts(body.userId);
+            ctx.store.deleteActivityDays(body.userId);
+            if (ctx.store.findUserById(body.userId) !== undefined) {
+              ctx.store.saveProgress(
+                body.userId,
+                { ...emptyProgress(), resetAt: now, lastVisit: now },
+                now,
+              );
+            }
+            return count;
+          }
+          const affected = ctx.store.listProgress().map((record) => record.userId);
+          const count = ctx.store.deleteProgress();
+          ctx.store.deleteAllQuizAttempts();
+          ctx.store.deleteAllActivityDays();
+          for (const userId of affected) {
+            if (ctx.store.findUserById(userId) !== undefined) {
+              ctx.store.saveProgress(
+                userId,
+                { ...emptyProgress(), resetAt: now, lastVisit: now },
+                now,
+              );
+            }
+          }
+          return count;
+        });
         logInfo('admin', 'progress reset', {
           requestId: request.id,
           userId: body.userId ?? 'all',

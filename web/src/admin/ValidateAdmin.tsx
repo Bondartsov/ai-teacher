@@ -23,7 +23,7 @@ export function ValidateAdmin() {
 
   const report = validation.data;
   const issues = report?.issues ?? [];
-  const checkedAt = report?.checkedAt ?? new Date().toISOString();
+  const checkedAt = report?.checkedAt ?? null;
 
   return (
     <div>
@@ -57,7 +57,7 @@ export function ValidateAdmin() {
               {report?.ok === false ? ru.admin.validate.issues : ru.admin.validate.ok}
             </p>
             <p className="mt-1 font-mono text-[10px] uppercase tracking-wider opacity-70">
-              {ru.admin.validate.checkedAt}: {formatDateTime(checkedAt)}
+              {ru.admin.validate.checkedAt}: {checkedAt ? formatDateTime(checkedAt) : '—'}
             </p>
           </div>
         </div>

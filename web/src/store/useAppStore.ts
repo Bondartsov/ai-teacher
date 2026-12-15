@@ -168,6 +168,9 @@ export const useAppStore = create<AppState>((set, get) => {
       if (queued) {
         set({ sync: 'saving' });
         scheduleSave(queued);
+      } else if (currentUserId === userId) {
+        // Сервер мог вернуть пустой снимок после admin reset — применяем его.
+        set({ progress: saved, sync: 'saved' });
       } else {
         set({ sync: 'saved' });
       }

@@ -21,6 +21,16 @@ async function main(): Promise<void> {
   const store = openStore(config);
   attachLogSink((entry) => store.insertLog(entry));
   logInfo('db', 'database opened', { driver: store.driver, file: config.dbFile });
+  try {
+    const purged = store.purgeExpiredSessions();
+    if (purged > 0) {
+      logInfo('db', 'stale sessions purged at startup', { count: purged });
+    }
+  } catch (error) {
+    logWarn('db', 'session purge at startup failed', {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+  }
 
   const seedResult = seedIfEmpty(store);
   if (seedResult.seeded) {

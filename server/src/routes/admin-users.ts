@@ -65,17 +65,23 @@ function logAdminAction(action: string, request: FastifyRequest, targetUserId: s
 }
 
 /** Публичный admin-профиль: без passwordHash/loginNorm и без сырых служебных полей. */
-function toAdminUser(ctx: AppContext, user: UserRecord): AdminUser {
+function toAdminUser(
+  ctx: AppContext,
+  user: UserRecord,
+  knownSessionsCount?: number,
+): AdminUser {
   const nowMs = Date.now();
-  const activeSessionsCount = ctx.store
-    .listSessions(user.id)
-    .filter((session) => {
-      if (session.revokedAt !== null) {
-        return false;
-      }
-      const expiresMs = Date.parse(session.expiresAt);
-      return Number.isFinite(expiresMs) && expiresMs > nowMs;
-    }).length;
+  const activeSessionsCount =
+    knownSessionsCount ??
+    ctx.store
+      .listSessions(user.id)
+      .filter((session) => {
+        if (session.revokedAt !== null) {
+          return false;
+        }
+        const expiresMs = Date.parse(session.expiresAt);
+        return Number.isFinite(expiresMs) && expiresMs > nowMs;
+      }).length;
   return {
     id: user.id,
     login: user.login,
@@ -93,7 +99,7 @@ function toAdminUser(ctx: AppContext, user: UserRecord): AdminUser {
 
 function buildStats(ctx: AppContext, user: UserRecord): UserStats {
   const progress = ctx.store.getProgress(user.id) ?? emptyProgress();
-  const nodes = ctx.store.listNodes();
+  const nodes = ctx.store.listPublicNodes();
   const xp = computeXp(nodes, progress);
   const level = computeLevel(xp);
   const summary = ctx.store.quizAttemptSummary(user.id);
@@ -120,20 +126,41 @@ function buildStats(ctx: AppContext, user: UserRecord): UserStats {
   };
 }
 
+interface ListAggregates {
+  sessionCounts: Record<string, number>;
+  attemptCounts: Record<string, number>;
+  lastActivityDays: Record<string, string>;
+  progressByUser: Map<string, ReturnType<AppContext['store']['getProgress']>>;
+}
+
+function buildListAggregates(ctx: AppContext): ListAggregates {
+  const progressByUser = new Map<string, ReturnType<AppContext['store']['getProgress']>>();
+  for (const record of ctx.store.listProgress()) {
+    progressByUser.set(record.userId, record.payload);
+  }
+  return {
+    sessionCounts: ctx.store.activeSessionCounts(new Date().toISOString()),
+    attemptCounts: ctx.store.quizAttemptCountsByUser(),
+    lastActivityDays: ctx.store.lastActivityDaysByUser(),
+    progressByUser,
+  };
+}
+
 function enrichItem(
   ctx: AppContext,
   user: UserRecord,
   nodes: readonly { id: string; xp: number }[],
+  aggregates: ListAggregates,
 ): AdminUserItem {
-  const progress = ctx.store.getProgress(user.id) ?? emptyProgress();
+  const progress = aggregates.progressByUser.get(user.id) ?? emptyProgress();
   const xp = computeXp(nodes, progress);
   return {
-    ...toAdminUser(ctx, user),
+    ...toAdminUser(ctx, user, aggregates.sessionCounts[user.id] ?? 0),
     xp,
     level: computeLevel(xp),
     completedCount: progress.completedNodes.length,
-    attemptsCount: ctx.store.countQuizAttempts(user.id),
-    lastActivityDay: ctx.store.lastActivityDay(user.id),
+    attemptsCount: aggregates.attemptCounts[user.id] ?? 0,
+    lastActivityDay: aggregates.lastActivityDays[user.id] ?? null,
   };
 }
 
@@ -164,14 +191,15 @@ export function registerAdminUserRoutes(scope: FastifyInstance, ctx: AppContext)
     const order = parsed.order ?? (sort === 'login' ? 'asc' : 'desc');
     const dir = order === 'asc' ? 'asc' : 'desc';
     const total = ctx.store.countUsers({ query, status });
-    const nodes = ctx.store.listNodes();
+    const nodes = ctx.store.listPublicNodes();
+    const aggregates = buildListAggregates(ctx);
 
     let items: AdminUserItem[];
     if (sort === 'xp' || sort === 'completedCount') {
       // N3 волны 3: сортировка xp/completedCount в JS по полному фильтру —
       // при локальном масштабе допустимо; при росте пользователей нужен SQL JOIN.
       const all = fetchAllFiltered(ctx, query, status).map((user) =>
-        enrichItem(ctx, user, nodes),
+        enrichItem(ctx, user, nodes, aggregates),
       );
       all.sort((left, right) => {
         const diff = (left[sort] ?? 0) - (right[sort] ?? 0);
@@ -191,7 +219,7 @@ export function registerAdminUserRoutes(scope: FastifyInstance, ctx: AppContext)
         page: parsed.page,
         limit: parsed.limit,
       });
-      items = users.map((user) => enrichItem(ctx, user, nodes));
+      items = users.map((user) => enrichItem(ctx, user, nodes, aggregates));
     }
     return { items, total, page: parsed.page, limit: parsed.limit };
   });
@@ -321,10 +349,17 @@ export function registerAdminUserRoutes(scope: FastifyInstance, ctx: AppContext)
     }
     // claimed_at намеренно не сбрасываем: перенос прогресса одноразовый,
     // повторный claim после reset обязан оставаться 409 already_claimed.
+    // Вместо удаления строки пишем пустой снимок с resetAt: старый открытый
+    // клиент с pending-снимком получит его обратно и не воскресит прогресс.
+    const now = new Date().toISOString();
     ctx.store.runInTransaction(() => {
-      ctx.store.deleteProgress(id);
       ctx.store.deleteQuizAttempts(id);
       ctx.store.deleteActivityDays(id);
+      ctx.store.saveProgress(
+        id,
+        { ...emptyProgress(), resetAt: now, lastVisit: now },
+        now,
+      );
     });
     logAdminAction('user_progress_reset', request, id);
     return { ok: true };

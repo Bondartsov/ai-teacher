@@ -455,7 +455,7 @@ export function NodeEditor() {
       const optimistic: NodeDetail = {
         ...input,
         id: input.id ?? editingId ?? `temp-${Date.now()}`,
-        sortOrder: existing?.sortOrder ?? 0,
+        sortOrder: input.sortOrder ?? existing?.sortOrder ?? 0,
         summary: input.summary,
         version: editingId ? (input.version ?? existing?.version ?? 1) + 1 : 1,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
@@ -530,7 +530,18 @@ export function NodeEditor() {
       setError(ru.common.required);
       return;
     }
-    save.mutate({ ...form, title, id: isNew ? nodeId : editingId ?? nodeId, status });
+    const nextSortOrder = isNew
+      ? (nodes.data ?? [])
+          .filter((node) => node.branchId === form.branchId)
+          .reduce((max, node) => Math.max(max, node.sortOrder), -1) + 1
+      : form.sortOrder;
+    save.mutate({
+      ...form,
+      title,
+      id: isNew ? nodeId : editingId ?? nodeId,
+      status,
+      sortOrder: nextSortOrder,
+    });
   };
 
   /** «Сохранить изменения»: текст сохраняется, текущий статус формы не меняется. */

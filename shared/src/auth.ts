@@ -85,6 +85,7 @@ export const API_ERROR_CODES = [
   'not_found',
   'login_taken',
   'already_claimed',
+  'node_in_use',
   'rate_limited',
   'internal_error',
 ] as const;

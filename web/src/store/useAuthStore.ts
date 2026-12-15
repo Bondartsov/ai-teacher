@@ -47,6 +47,9 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   signIn: async (loginName, password, remember) => {
     const response = await apiLogin(loginName, password, remember);
+    // Смена/повторный вход в той же вкладке: чужие данные профиля и админки
+    // из React Query кэша не должны показываться новому пользователю.
+    queryClient.clear();
     set({ user: response.user, status: 'authenticated' });
     // Claim+hydrate прогресса инициируем после установки user; не блокируем вход.
     // force: перелогин того же пользователя в той же SPA-сессии перечитывает прогресс.
@@ -56,6 +59,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   signUp: async (loginName, password, remember) => {
     const response = await apiRegister(loginName, password, remember);
+    queryClient.clear();
     set({ user: response.user, status: 'authenticated' });
     void useAppStore.getState().hydrate(response.user.id, { force: true });
     return response.user;

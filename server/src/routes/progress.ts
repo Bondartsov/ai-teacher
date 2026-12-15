@@ -30,6 +30,7 @@ export const ProgressPatchSchema = z
     lastVisit: z.string().min(1).max(64).optional(),
     formulaVersion: z.number().int().min(1).max(1000).optional(),
     revision: z.number().int().min(0).max(1_000_000_000).optional(),
+    resetAt: z.string().min(1).max(64).nullable().optional(),
   })
   .strict();
 
@@ -190,6 +191,7 @@ export function mergeProgress(current: ProgressPayload, patch: ProgressPatch): P
     // Версия формулы монотонна: откат к старой формуле пересчитал бы XP неверно.
     formulaVersion: Math.max(current.formulaVersion, patch.formulaVersion ?? current.formulaVersion),
     revision: Math.max(current.revision, incomingRevision),
+    resetAt: current.resetAt,
   };
 }
 
@@ -234,6 +236,15 @@ export function registerProgressRoutes(app: FastifyInstance, ctx: AppContext): v
         ProgressPatchSchema.parse(request.body ?? {}),
       );
       const current = ctx.store.getProgress(userId) ?? emptyProgress();
+      // Сброс прогресса админом помечает снимок resetAt: старый клиентский
+      // pending с прежней меткой не воскрешает удалённые данные.
+      if (current.resetAt !== null && (patch.resetAt ?? null) !== current.resetAt) {
+        logInfo('progress', 'stale progress after reset ignored', {
+          requestId: request.id,
+          userId,
+        });
+        return current;
+      }
       const merged = mergeProgress(current, patch);
       ctx.store.saveProgress(userId, merged);
 

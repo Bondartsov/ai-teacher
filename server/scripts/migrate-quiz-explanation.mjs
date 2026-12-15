@@ -107,7 +107,17 @@ function main() {
     );
     if (!apply || targets.length === 0) return;
 
-    const update = db.prepare('UPDATE nodes SET quiz_json = ? WHERE id = ?');
+    const now = new Date().toISOString();
+    const columns = new Set(
+      db
+        .prepare('PRAGMA table_info(nodes)')
+        .all()
+        .map((column) => column.name),
+    );
+    const assignments = ['quiz_json = ?'];
+    if (columns.has('version')) assignments.push('version = version + 1');
+    if (columns.has('updated_at')) assignments.push('updated_at = ?');
+    const update = db.prepare(`UPDATE nodes SET ${assignments.join(', ')} WHERE id = ?`);
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const { id, quiz } of targets) {
@@ -116,7 +126,10 @@ function main() {
             question.explanation = '';
           }
         }
-        update.run(JSON.stringify(quiz), id);
+        const params = [JSON.stringify(quiz)];
+        if (columns.has('updated_at')) params.push(now);
+        params.push(id);
+        update.run(...params);
       }
       db.exec('COMMIT');
     } catch (error) {

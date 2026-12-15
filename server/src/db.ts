@@ -59,7 +59,7 @@ export interface NodeRow {
  * Причина ревизии. `changed_by` всегда 'admin' — в историю не попадают
  * ни токены, ни имена пользователей (без PII).
  */
-export type RevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore';
+export type RevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore' | 'reorder';
 
 /** Retention: не более 50 ревизий на узел (решение Q8). */
 export const MAX_REVISIONS_PER_NODE = 50;
@@ -272,12 +272,12 @@ const USER_SORT_COLUMNS: Record<UserSortField, string> = {
 };
 
 /**
- * WHERE-фильтр списка пользователей: статус + подстрока по login/admin_alias.
- * `instr(lower(...))` вместо LIKE: значение ищется буквально, без шаблона.
- * Без status — прежнее поведение includeDeleted (deleted скрыты).
+ * WHERE-фильтр статуса списка пользователей (без текстового поиска).
+ * Текстовый поиск по login/admin_alias идёт в JS: SQLite lower() не
+ * понижает кириллицу. Без status — прежнее поведение includeDeleted.
  */
 function buildUserFilter(
-  options: Pick<ListUsersOptions, 'query' | 'status' | 'includeDeleted'>,
+  options: Pick<ListUsersOptions, 'status' | 'includeDeleted'>,
 ): { where: string; params: SqlParam[] } {
   const conditions: string[] = [];
   const params: SqlParam[] = [];
@@ -297,13 +297,6 @@ function buildUserFilter(
       if (!options.includeDeleted) {
         conditions.push('deleted_at IS NULL');
       }
-  }
-  const query = options.query?.trim().toLowerCase() ?? '';
-  if (query !== '') {
-    conditions.push(
-      '(instr(login_norm, ?) > 0 OR instr(lower(COALESCE(admin_alias, \'\')), ?) > 0)',
-    );
-    params.push(query, query);
   }
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   return { where, params };
@@ -463,6 +456,7 @@ export function parseProgressPayload(raw: string): ProgressPayload {
         typeof data.revision === 'number' && Number.isFinite(data.revision)
           ? Math.max(0, Math.floor(data.revision))
           : 0,
+      resetAt: typeof data.resetAt === 'string' && data.resetAt.length > 0 ? data.resetAt : null,
     };
   } catch {
     return fallback;
@@ -524,8 +518,8 @@ function parseRevision(row: RevisionRow): NodeRevision | null {
   };
 }
 
-/** Снимок → вход полной замены (используется при откате). */
-function nodeInputFromDetail(detail: NodeDetail): NodeInput {
+/** Снимок → вход полной замены (используется при откате и CLI-обновлениях). */
+export function nodeInputFromDetail(detail: NodeDetail): NodeInput {
   return {
     id: detail.id,
     branchId: detail.branchId,
@@ -559,6 +553,8 @@ export interface Store {
   upsertBranch(input: BranchInput, now?: string): void;
   deleteBranch(id: string): number;
   listNodes(options?: { statuses?: readonly BranchStatus[]; branchId?: string }): NodeRow[];
+  /** Узлы, видимые читателю: published/soon в опубликованных ветвях. */
+  listPublicNodes(): NodeRow[];
   getNode(id: string): NodeRow | undefined;
   upsertNode(input: NodeInput, now?: string, reason?: RevisionReason): void;
   /**
@@ -587,8 +583,12 @@ export interface Store {
   deleteNode(id: string): number;
   /** Прямой алиас старого ID узла: undefined, если алиаса нет. */
   getNodeAlias(oldId: string): string | undefined;
+  /** Все старые ID из таблицы алиасов: новые ID не должны с ними пересекаться. */
+  listNodeAliasOldIds(): string[];
   /** Идемпотентная запись алиаса oldId → newId. */
   insertNodeAlias(oldId: string, newId: string, now?: string): void;
+  /** Записывает ревизию текущего состояния узла (используется reorder и seed CLI). */
+  recordNodeRevision(nodeId: string, reason: RevisionReason, now?: string): void;
   listAchievements(): Achievement[];
   getAchievement(id: string): Achievement | undefined;
   upsertAchievement(input: AchievementInput, now?: string): void;
@@ -644,6 +644,14 @@ export interface Store {
   countQuizAttempts(userId: string): number;
   /** Удаляет все попытки пользователя (reset прогресса в админке). */
   deleteQuizAttempts(userId: string): number;
+  /** Удаляет все попытки всех пользователей (legacy reset прогресса). */
+  deleteAllQuizAttempts(): number;
+  /** Активные сессии по пользователям: userId → количество. */
+  activeSessionCounts(now: string): Record<string, number>;
+  /** Число попыток по пользователям: userId → количество. */
+  quizAttemptCountsByUser(): Record<string, number>;
+  /** Последний день активности по пользователям: userId → MAX(day). */
+  lastActivityDaysByUser(): Record<string, string>;
   /** Идемпотентный upsert дня: переданные поля заменяют значения, прочие сохраняются. */
   upsertActivityDay(userId: string, day: string, values?: ActivityDayInput): void;
   listActivityDays(
@@ -654,6 +662,8 @@ export interface Store {
   lastActivityDay(userId: string): string | null;
   /** Удаляет все дни активности пользователя (reset прогресса в админке). */
   deleteActivityDays(userId: string): number;
+  /** Удаляет все дни активности всех пользователей (legacy reset прогресса). */
+  deleteAllActivityDays(): number;
 }
 
 class SqliteStore implements Store {
@@ -771,6 +781,15 @@ class SqliteStore implements Store {
     return this.statements
       .get(`SELECT ${NODE_COLUMNS} FROM nodes WHERE id = ?`)
       .get<NodeRow>(id);
+  }
+
+  listPublicNodes(): NodeRow[] {
+    const publishedBranchIds = new Set(
+      this.listBranches(['published']).map((branch) => branch.id),
+    );
+    return this.listNodes({ statuses: ['published', 'soon'] }).filter((node) =>
+      publishedBranchIds.has(node.branchId),
+    );
   }
 
   /** Ревизия + retention пишутся в той же транзакции, что и сама мутация. */
@@ -948,13 +967,29 @@ class SqliteStore implements Store {
   }
 
   deleteNode(id: string): number {
-    return this.statements.get('DELETE FROM nodes WHERE id = ?').run(id).changes;
+    return this.db.transaction(() => {
+      const changes = this.statements.get('DELETE FROM nodes WHERE id = ?').run(id).changes;
+      if (changes > 0) {
+        this.statements.get('DELETE FROM node_revisions WHERE node_id = ?').run(id);
+        this.statements
+          .get('DELETE FROM node_id_aliases WHERE old_id = ? OR new_id = ?')
+          .run(id, id);
+      }
+      return changes;
+    })();
   }
 
   getNodeAlias(oldId: string): string | undefined {
     return this.statements
       .get('SELECT new_id AS newId FROM node_id_aliases WHERE old_id = ?')
       .get<{ newId: string }>(oldId)?.newId;
+  }
+
+  listNodeAliasOldIds(): string[] {
+    return this.statements
+      .get('SELECT old_id AS oldId FROM node_id_aliases')
+      .all<{ oldId: string }>()
+      .map((row) => row.oldId);
   }
 
   insertNodeAlias(oldId: string, newId: string, now = new Date().toISOString()): void {
@@ -966,6 +1001,13 @@ class SqliteStore implements Store {
         `INSERT OR IGNORE INTO node_id_aliases (old_id, new_id, created_at) VALUES (?, ?, ?)`,
       )
       .run(oldId, newId, now);
+  }
+
+  recordNodeRevision(nodeId: string, reason: RevisionReason, now = new Date().toISOString()): void {
+    const row = this.getNode(nodeId);
+    if (row) {
+      this.recordRevision(toNodeDetail(row), reason, now);
+    }
   }
 
   listAchievements(): Achievement[] {
@@ -1128,13 +1170,30 @@ class SqliteStore implements Store {
   }
 
   listUsers(options: ListUsersOptions = {}): UserRecord[] {
-    const { where, params } = buildUserFilter(options);
     const sort: UserSortField = options.sort ?? 'login';
     const column = USER_SORT_COLUMNS[sort];
     const dir = (options.dir ?? (sort === 'login' ? 'asc' : 'desc')).toUpperCase();
     const page = Math.max(1, Math.floor(options.page ?? 1));
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
     const offset = (page - 1) * limit;
+    const { where, params } = buildUserFilter(options);
+    const query = (options.query ?? '').trim().normalize('NFC').toLowerCase();
+    if (query !== '') {
+      // SQLite lower() не понижает кириллицу: поиск по alias/loginNorm делаем в JS,
+      // сохраняя SQL-сортировку и пагинацию после фильтра.
+      const rows = this.statements
+        .get(
+          `SELECT ${USER_COLUMNS} FROM users ${where}
+           ORDER BY (${column} IS NULL), ${column} ${dir}, id`,
+        )
+        .all<UserRecord>(...params);
+      const matched = rows.filter(
+        (user) =>
+          user.loginNorm.includes(query) ||
+          (user.adminAlias ?? '').normalize('NFC').toLowerCase().includes(query),
+      );
+      return matched.slice(offset, offset + limit);
+    }
     params.push(limit, offset);
     return this.statements
       .get(
@@ -1148,6 +1207,18 @@ class SqliteStore implements Store {
   countUsers(
     options: Pick<ListUsersOptions, 'query' | 'status' | 'includeDeleted'> = {},
   ): number {
+    const query = (options.query ?? '').trim().normalize('NFC').toLowerCase();
+    if (query !== '') {
+      const { where, params } = buildUserFilter(options);
+      const rows = this.statements
+        .get(`SELECT login_norm AS loginNorm, admin_alias AS adminAlias FROM users ${where}`)
+        .all<{ loginNorm: string; adminAlias: string | null }>(...params);
+      return rows.filter(
+        (user) =>
+          user.loginNorm.includes(query) ||
+          (user.adminAlias ?? '').normalize('NFC').toLowerCase().includes(query),
+      ).length;
+    }
     const { where, params } = buildUserFilter(options);
     const row = this.statements
       .get(`SELECT COUNT(*) AS n FROM users ${where}`)
@@ -1345,7 +1416,7 @@ class SqliteStore implements Store {
 
   purgeExpiredSessions(now = new Date().toISOString()): number {
     const changes = this.statements
-      .get('DELETE FROM sessions WHERE expires_at <= ?')
+      .get('DELETE FROM sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL')
       .run(now).changes;
     if (changes > 0) {
       logDebug('db', 'expired sessions purged', { count: changes });
@@ -1436,6 +1507,48 @@ class SqliteStore implements Store {
       .run(userId).changes;
   }
 
+  deleteAllQuizAttempts(): number {
+    return this.statements.get('DELETE FROM quiz_attempts').run().changes;
+  }
+
+  activeSessionCounts(now: string): Record<string, number> {
+    const rows = this.statements
+      .get(
+        `SELECT user_id AS userId, COUNT(*) AS n FROM sessions
+         WHERE revoked_at IS NULL AND expires_at > ? GROUP BY user_id`,
+      )
+      .all<{ userId: string; n: number }>(now);
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      counts[row.userId] = Number(row.n);
+    }
+    return counts;
+  }
+
+  quizAttemptCountsByUser(): Record<string, number> {
+    const rows = this.statements
+      .get('SELECT user_id AS userId, COUNT(*) AS n FROM quiz_attempts GROUP BY user_id')
+      .all<{ userId: string; n: number }>();
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      counts[row.userId] = Number(row.n);
+    }
+    return counts;
+  }
+
+  lastActivityDaysByUser(): Record<string, string> {
+    const rows = this.statements
+      .get('SELECT user_id AS userId, MAX(day) AS day FROM activity_days GROUP BY user_id')
+      .all<{ userId: string; day: string | null }>();
+    const days: Record<string, string> = {};
+    for (const row of rows) {
+      if (row.day !== null) {
+        days[row.userId] = row.day;
+      }
+    }
+    return days;
+  }
+
   upsertActivityDay(userId: string, day: string, values: ActivityDayInput = {}): void {
     const xpGained = values.xpGained ?? null;
     const nodesCompleted = values.nodesCompleted ?? null;
@@ -1484,6 +1597,10 @@ class SqliteStore implements Store {
     return this.statements
       .get('DELETE FROM activity_days WHERE user_id = ?')
       .run(userId).changes;
+  }
+
+  deleteAllActivityDays(): number {
+    return this.statements.get('DELETE FROM activity_days').run().changes;
   }
 }
 

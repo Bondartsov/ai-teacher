@@ -131,7 +131,7 @@ export interface BatchTextResult {
   updated: NodeDetail[];
 }
 
-export type NodeRevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore';
+export type NodeRevisionReason = 'create' | 'update' | 'patch' | 'batch' | 'restore' | 'reorder';
 
 /** Одна запись истории правок узла (T6.3): полный снимок после мутации. */
 export interface NodeRevision {

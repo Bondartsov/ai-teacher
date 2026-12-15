@@ -14,6 +14,9 @@ RUN npm ci
 FROM deps AS build
 COPY . .
 RUN npm run build
+# В runtime не тащим devDependencies (vite/vitest/typescript); tsx — теперь
+# production-зависимость server, поэтому `npm run start --workspace server` жив.
+RUN npm prune --omit=dev --ignore-scripts
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production \

@@ -99,8 +99,20 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     loggerInstance: logger,
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
-    trustProxy: false,
+    trustProxy: (ctx.config.trustProxy ?? false) as boolean | string | string[],
   }) as unknown as FastifyInstance;
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    reply.header('x-request-id', request.id);
+    reply.header(
+      'content-security-policy',
+      "default-src 'self'; script-src 'self' 'sha256-/J8IMkufDVE0B88CaxB0HcdEHMv1BS67UusPLK7DNqw='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    );
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    return payload;
+  });
 
   // localhost-only: не отражаем произвольный Origin. Хосты задаются через CORS_HOSTS.
   const corsHosts = readCorsHosts(ctx.config);

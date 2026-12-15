@@ -113,6 +113,11 @@ describe('health', () => {
     expect(body).toMatchObject({ ok: true, name: 'ai-teacher-server', version: '0.1.0' });
     expect(body.counts).toEqual({ branches: 1, nodes: 1, achievements: 0, progress: 0 });
     expect(['better-sqlite3', 'node:sqlite']).toContain(body.db.driver);
+    // x-request-id и security-заголовки выставляются всем ответам.
+    expect(response.headers['x-request-id']).toEqual(expect.any(String));
+    expect(response.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBe('DENY');
   });
 });
 

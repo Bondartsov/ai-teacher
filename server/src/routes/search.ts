@@ -3,8 +3,8 @@
  * сериализованный `quiz_json` (решение Q6). Ложные срабатывания на служебные
  * ключи JSON (`type`, `answer` и т.п.) приняты владельцем.
  *
- * Ищутся только published/soon (черновики не утекают). Результат — сниппет
- * без markdown-разметки, чтобы его можно было показать в списке.
+ * Ищутся только published-узлы опубликованных ветвей (черновики и закрытые
+ * soon-узлы не утекают). Результат — сниппет без markdown-разметки.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -83,8 +83,10 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
       const publicBranchIds = new Set(
         ctx.store.listBranches(['published']).map((branch) => branch.id),
       );
+      // soon-узлы закрыты для читателя (/api/node отдаёт 404): их текст не
+      // должен утекать через полнотекстовый поиск и сниппеты.
       const rows = ctx.store
-        .listNodes({ statuses: ['published', 'soon'] })
+        .listNodes({ statuses: ['published'] })
         .filter((row) => publicBranchIds.has(row.branchId));
       const scored: Array<{ score: number; result: SearchResult }> = [];
 

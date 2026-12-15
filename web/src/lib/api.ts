@@ -173,6 +173,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
+  let usedAdminToken = false;
   // CSRF-маркер ADR-001: сервер требует его на не-GET с cookie-сессией;
   // для запросов по админ-токену заголовок безвреден.
   if (method !== 'GET') headers['X-Requested-With'] = 'fetch';
@@ -181,12 +182,16 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (options.tokenOverride !== undefined) {
       // Первичная проверка токена (TokenGate): токен обязателен в заголовке.
       headers['X-Admin-Token'] = options.tokenOverride.trim() || requireAdminToken();
+      usedAdminToken = true;
     } else {
       // Обычный админ-запрос: токен добавляем, если он есть (sessionStorage);
       // без токена запрос идёт по cookie admin-сессии (волна 5), сервер
       // сам решает по adminGuard. Пустой токен не требуем и не шлём.
       const token = readAdminToken();
-      if (token) headers['X-Admin-Token'] = token;
+      if (token) {
+        headers['X-Admin-Token'] = token;
+        usedAdminToken = true;
+      }
     }
   }
 
@@ -231,7 +236,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         requestId,
         durationMs: Math.round(performance.now() - started),
       });
-      if (response.status === 401) notifyUnauthorized(path);
+      // 401 по админ-токену — это не истёкшая пользовательская сессия:
+      // не разлогиниваем основной аккаунт из-за неверного/старого токена.
+      if (response.status === 401 && !usedAdminToken) notifyUnauthorized(path);
       throw new ApiError(message, {
         status: response.status,
         code,
@@ -388,6 +395,7 @@ function normalizeProgress(raw: unknown): ProgressPayload {
     lastVisit: asString(value.lastVisit, asString(base.lastVisit, new Date().toISOString())),
     formulaVersion: asNumber(value.formulaVersion, asNumber(base.formulaVersion, 1)),
     revision: asNumber(value.revision, asNumber(base.revision, 0)),
+    resetAt: typeof value.resetAt === 'string' && value.resetAt.length > 0 ? value.resetAt : null,
   };
 }
 

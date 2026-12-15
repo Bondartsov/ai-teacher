@@ -196,12 +196,11 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
     completeNow();
   }, [completed, completeNow, hasQuiz, locked, node, quizPassed]);
 
-  const handleQuizPassed = useCallback(
+  const handleQuizAttempt = useCallback(
     (score: number) => {
       if (!node) return;
-      recordQuiz(node.id, score);
-      // Серверная попытка — fire-and-forget: локальный прогресс не блокируем,
-      // ошибка только в structured log без содержимого квиза.
+      // Серверная попытка — fire-and-forget на каждую проверку (успех и провал):
+      // локальный прогресс не блокируем, ошибка только в structured log.
       void recordQuizAttempt(node.id, score).catch((error: unknown) => {
         log('warn', 'quiz.attempt_record_failed', {
           nodeId: node.id,
@@ -209,6 +208,14 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
           code: isApiError(error) ? error.code : 'UNKNOWN',
         });
       });
+    },
+    [node],
+  );
+
+  const handleQuizPassed = useCallback(
+    (score: number) => {
+      if (!node) return;
+      recordQuiz(node.id, score);
       if (!completed) {
         completeNow();
       }
@@ -439,6 +446,7 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
               quiz={node.quiz}
               passThreshold={passThreshold}
               bestScore={bestScore}
+              onAttempt={handleQuizAttempt}
               onPassed={handleQuizPassed}
             />
           ) : (

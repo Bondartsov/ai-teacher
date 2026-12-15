@@ -130,6 +130,25 @@ describe('поиск по всем текстам', () => {
     expect(ids(noMatch.json().results)).toEqual([]);
   });
 
+  it('публичный поиск не отдаёт сниппеты контента soon-узла под опубликованной ветвью', async () => {
+    store.upsertNode(
+      makeNode('n-soon', {
+        status: 'soon',
+        contentMd: 'СекретныйТекстЗакрытогоУзла',
+        summary: 'Узел скоро',
+      }),
+    );
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/search?q=секретныйтекстзакрытогоузла',
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(ids(response.json().results)).toEqual([]);
+    expect(response.body).not.toContain('СекретныйТекстЗакрытогоУзла');
+  });
+
   it('админский ?q=/api/admin/nodes ищет по квизу и видит черновики', async () => {
     store.upsertNode(makeNode('n-draft', { status: 'draft', quiz: [
       { id: 'q2', type: 'single', q: 'УникальныйМаркерЧерновика?', options: ['a', 'b'], answer: 0 },

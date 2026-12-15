@@ -155,6 +155,7 @@ export function mergeClaimProgress(
     lastVisit: maxIso(server.lastVisit, claim.lastVisit),
     formulaVersion: Math.max(server.formulaVersion, claim.formulaVersion ?? 0),
     revision: Math.max(server.revision, claim.revision ?? 0, 0),
+    resetAt: server.resetAt,
   };
 }
 

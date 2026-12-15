@@ -19,7 +19,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../app';
-import { isValidDay, utcToday } from '../days';
+import { isRecentActivityDay, utcToday } from '../days';
 import { logInfo } from '../logger';
 import { RATE_LIMITS } from '../rate-limits';
 
@@ -65,7 +65,9 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
         return reply;
       }
       const body = AttemptBodySchema.parse(request.body ?? {});
-      if (ctx.store.getNode(body.nodeId) === undefined) {
+      const node = ctx.store.getNode(body.nodeId);
+      const branch = node ? ctx.store.getBranch(node.branchId) : undefined;
+      if (!node || node.status !== 'published' || branch?.status !== 'published') {
         return reply.code(404).send({
           error: { code: 'not_found', message: 'Узел не найден' },
         });
@@ -124,11 +126,11 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
         return reply;
       }
       const body = ActivityBodySchema.parse(request.body ?? {});
-      if (!isValidDay(body.day, utcToday())) {
+      if (!isRecentActivityDay(body.day, utcToday())) {
         return reply.code(400).send({
           error: {
             code: 'validation_failed',
-            message: 'День должен быть в формате ГГГГ-ММ-ДД и не в будущем',
+            message: 'День должен быть в формате ГГГГ-ММ-ДД, не в будущем и не старше 180 дней',
           },
         });
       }
@@ -153,7 +155,7 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
       }
 
       const progress = ctx.store.getProgress(userId) ?? emptyProgress();
-      const nodes = ctx.store.listNodes();
+      const nodes = ctx.store.listPublicNodes();
       const xp = computeXp(nodes, progress);
       const level = computeLevel(xp);
       const summary = ctx.store.quizAttemptSummary(userId);

@@ -401,14 +401,38 @@ export function buildReorderPlan(store: Store, input: ReorderInput): ReorderPlan
   const renameMap = new Map<string, string>();
   const targetOrder = new Map<string, number>();
 
-  for (const [index, oldId] of input.orderedIds.entries()) {
+  // Новые ID не должны пересекаться ни с текущими узлами, ни со старыми
+  // ID из алиасов, иначе после перестановки нельзя однозначно отличить
+  // устаревший ID клиента от актуального. Исключение — узел сохраняет
+  // собственный прежний ID (oldId === newId) и этот ID не является алиасом.
+  const aliasOldIds = new Set(store.listNodeAliasOldIds());
+  const forbiddenIds = new Set<string>([...allNodes.map((node) => node.id), ...aliasOldIds]);
+  const usedNewIds = new Set<string>();
+  const allocateId = (oldId: string, index: number): string => {
+    if (!rename) return oldId;
     const zeroPad = String.fromCharCode(48);
     const position = String(index + 1).padStart(padWidth, zeroPad);
-    const newId = rename ? `${input.branchId}-${position}` : oldId;
-    if (newId !== oldId && byId.has(newId) && !expected.has(newId)) {
-      throw new ReorderError(400, 'invalid_order', `Целевой ID «${newId}» уже занят другой ветвью`);
+    const base = `${input.branchId}-${position}`;
+    for (let suffix = 1; ; suffix += 1) {
+      const tail = suffix === 1 ? '' : `-${suffix}`;
+      const maxBase = Math.max(1, 64 - tail.length);
+      const candidate = `${base.slice(0, maxBase)}${tail}`;
+      const blocked =
+        usedNewIds.has(candidate) ||
+        aliasOldIds.has(candidate) ||
+        (candidate !== oldId && forbiddenIds.has(candidate));
+      if (!blocked) {
+        return candidate;
+      }
     }
-    idMap[oldId] = newId;
+  };
+
+  for (const [index, oldId] of input.orderedIds.entries()) {
+    const newId = allocateId(oldId, index);
+    usedNewIds.add(newId);
+    if (newId !== oldId) {
+      idMap[oldId] = newId;
+    }
     order.push({ oldId, newId, sortOrder: index });
     targetOrder.set(oldId, index);
     if (newId !== oldId) {
@@ -548,10 +572,12 @@ export function applyReorder(store: Store, plan: ReorderPlan): ReorderResult {
       tempById.set(write.oldId, tempId);
     }
 
-    // Фаза 2: целевые ID и все переписанные поля.
+    // Фаза 2: целевые ID и все переписанные поля. Версия растёт, чтобы ETag
+    // и оптимистичная блокировка увидели изменение после перестановки.
     const updateNode = store.db.prepare(
       `UPDATE nodes SET id = ?, sort_order = ?, requires_json = ?, quiz_json = ?,
-        content_md = ?, practice_md = ?, resources_md = ?, updated_at = ? WHERE id = ?`,
+        content_md = ?, practice_md = ?, resources_md = ?, version = version + 1,
+        updated_at = ? WHERE id = ?`,
     );
     for (const write of plan.nodeWrites) {
       const sourceId = tempById.get(write.oldId) ?? write.oldId;
@@ -566,6 +592,18 @@ export function applyReorder(store: Store, plan: ReorderPlan): ReorderResult {
         now,
         sourceId,
       );
+    }
+
+    // История правок переезжает на новый ID и получает ревизию самой
+    // перестановки, иначе старые ревизии остаются сиротами под чужим ID.
+    const moveRevision = store.db.prepare(
+      'UPDATE node_revisions SET node_id = ? WHERE node_id = ?',
+    );
+    for (const [oldId, newId] of plan.renameMap) {
+      moveRevision.run(newId, oldId);
+    }
+    for (const write of plan.nodeWrites) {
+      store.recordNodeRevision(write.newId, 'reorder', now);
     }
 
     const updateAchievement = store.db.prepare(
@@ -615,6 +653,11 @@ export function reorderNodes(store: Store, input: ReorderInput): ReorderResult {
 
 /** Разрешает цепочку алиасов (старый ID → … → актуальный). */
 export function resolveNodeId(store: Store, id: string): string {
+  // Актуальный узел всегда приоритетнее алиаса: так старые циклические
+  // алиасы не могут увести текущий ID на соседний узел.
+  if (store.getNode(id)) {
+    return id;
+  }
   let current = id;
   const visited = new Set<string>([current]);
   for (let depth = 0; depth < 32; depth += 1) {
@@ -622,8 +665,6 @@ export function resolveNodeId(store: Store, id: string): string {
     if (next === undefined || next === current) {
       return current;
     }
-    // Swap даёт цикл a→b→a: последний посещённый до повтора и есть
-    // актуальный ID для входящего старого ID.
     if (visited.has(next)) {
       return current;
     }

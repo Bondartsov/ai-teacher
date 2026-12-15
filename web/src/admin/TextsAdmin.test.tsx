@@ -50,7 +50,7 @@ function renderAdmin() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/admin/texts']}>
         <Routes>
@@ -59,6 +59,7 @@ function renderAdmin() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { queryClient, ...view };
 }
 
 beforeEach(() => {
@@ -116,6 +117,20 @@ describe('TextsAdmin', () => {
       expect(api.adminBatchText).toHaveBeenCalledWith([
         { id: 'n1', version: 1, fields: { contentMd: '# Новая теория\nВторая строка' } },
       ]),
+    );
+  });
+
+  it('фоновый refetch списка не затирает несохранённый ввод', async () => {
+    const { queryClient } = renderAdmin();
+    await screen.findByText('# Теория');
+
+    fireEvent.change(screen.getByLabelText('Заголовок: n1'), {
+      target: { value: 'Локальная правка' },
+    });
+    vi.mocked(api.adminNodes).mockResolvedValue([makeNode({ title: 'Другой серверный' })]);
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'nodes'] });
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('Локальная правка')).toBeTruthy(),
     );
   });
 });

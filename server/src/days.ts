@@ -35,3 +35,16 @@ export function isValidDay(day: string, today: string = utcToday()): boolean {
   const limit = tomorrow.toISOString().slice(0, 10);
   return day <= limit;
 }
+
+/** Сколько дней назад ещё можно отметить активность вручную (как в heatmap профиля). */
+export const ACTIVITY_MAX_AGE_DAYS = 180;
+
+/** День пригоден для отметки активности: валиден, не в будущем и не старше 180 дней. */
+export function isRecentActivityDay(day: string, today: string = utcToday()): boolean {
+  if (!isValidDay(day, today)) {
+    return false;
+  }
+  const earliest = new Date(`${today}T00:00:00.000Z`);
+  earliest.setUTCDate(earliest.getUTCDate() - ACTIVITY_MAX_AGE_DAYS);
+  return day >= earliest.toISOString().slice(0, 10);
+}

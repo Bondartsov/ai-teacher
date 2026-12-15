@@ -41,8 +41,28 @@ export interface Config {
   rememberTtlDays?: number;
   /** Разрешённые hostname для проверки Origin у cookie-сессий (из CORS_HOSTS). */
   csrfOrigins?: string[];
+  /** Настройка Fastify trustProxy (TRUST_PROXY): false/true/hop count/список IP. */
+  trustProxy?: boolean | number | string | string[];
   /** Некритичные замечания, которые нужно залогировать после старта логгера. */
   warnings: string[];
+}
+
+/** Разбор TRUST_PROXY: false/true, число hop'ов или список IP/подсетей через запятую. */
+export function parseTrustProxy(raw: string | undefined): boolean | number | string[] {
+  const value = (raw ?? '').trim();
+  if (value === '' || value.toLowerCase() === 'false' || value === '0') {
+    return false;
+  }
+  if (value.toLowerCase() === 'true') {
+    return true;
+  }
+  if (/^\d+$/.test(value)) {
+    return Number(value);
+  }
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -97,6 +117,8 @@ const EnvSchema = z.object({
   CORS_HOSTS: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /** '1' — cookie сессий с флагом Secure. Остальные значения — без Secure. */
   COOKIE_SECURE: z.preprocess(emptyToUndefined, z.string().optional()),
+  /** Доверие к X-Forwarded-For: false/true, число hop'ов или список IP/подсетей. */
+  TRUST_PROXY: z.preprocess(emptyToUndefined, z.string().optional()),
 });
 
 /**
@@ -166,6 +188,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionTtlHours: 12,
     rememberTtlDays: 30,
     csrfOrigins: parseHostList(parsed.data.CORS_HOSTS ?? DEFAULT_CORS_HOSTS),
+    trustProxy: parseTrustProxy(parsed.data.TRUST_PROXY),
     warnings,
   };
 }

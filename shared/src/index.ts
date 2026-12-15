@@ -176,6 +176,8 @@ export type ProgressPayload = {
   formulaVersion: number;
   /** Монотонный номер локальной правки: защищает замену заметок/чек-листов от stale replay. */
   revision: number;
+  /** Метка серверного сброса прогресса: старый клиент со старым снимком не воскрешает данные. */
+  resetAt: string | null;
 };
 
 /**
@@ -247,6 +249,7 @@ export function emptyProgress(): ProgressPayload {
     lastVisit: new Date().toISOString(),
     formulaVersion: 1,
     revision: 0,
+    resetAt: null,
   };
 }
 

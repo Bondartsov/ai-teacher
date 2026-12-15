@@ -115,6 +115,17 @@ describe('users: create и поиск', () => {
     expect(boris.lastLoginAt).toBeNull();
   });
 
+  it('listUsers/countUsers ищут по кириллическому admin_alias без учёта регистра', () => {
+    const user = createUser({ login: 'Search-Alias', loginNorm: 'search-alias' });
+    store.patchAdminFields(user.id, { adminAlias: 'Иван Петров' });
+
+    expect(store.listUsers({ query: 'иван' }).map((item) => item.id)).toEqual([user.id]);
+    expect(store.listUsers({ query: 'ИВАН' }).map((item) => item.id)).toEqual([user.id]);
+    expect(store.listUsers({ query: 'петров' }).map((item) => item.id)).toEqual([user.id]);
+    expect(store.countUsers({ query: 'иван' })).toBe(1);
+    expect(store.countUsers({ query: 'нет такого' })).toBe(0);
+  });
+
   it('админские поля, блокировка, роль, claimed и lastLogin обновляются', () => {
     const user = createUser();
 
@@ -232,7 +243,7 @@ describe('sessions', () => {
     expect(store.revokeAllSessions(first.id, NOW)).toBe(0);
   });
 
-  it('purgeExpiredSessions удаляет только истёкшие', () => {
+  it('purgeExpiredSessions удаляет истёкшие и отозванные, оставляя активные', () => {
     const user = createUser({ login: 'Purge', loginNorm: 'purge' });
     store.insertSession({
       tokenHash: 'expired-1',
@@ -247,15 +258,35 @@ describe('sessions', () => {
       remember: false,
     });
     store.insertSession({
+      tokenHash: 'revoked',
+      userId: user.id,
+      expiresAt: FUTURE,
+      remember: false,
+    });
+    store.revokeSession('revoked', NOW);
+    store.insertSession({
       tokenHash: 'alive',
       userId: user.id,
       expiresAt: FUTURE,
       remember: true,
     });
 
-    expect(store.purgeExpiredSessions(NOW)).toBe(2);
+    expect(store.purgeExpiredSessions(NOW)).toBe(3);
     expect(store.listSessions(user.id).map((session) => session.tokenHash)).toEqual(['alive']);
     expect(store.purgeExpiredSessions(NOW)).toBe(0);
+  });
+
+  it('агрегаты для списка пользователей считаются без N+1', () => {
+    const first = createUser({ login: 'Agg-1', loginNorm: 'agg-1' });
+    const second = createUser({ login: 'Agg-2', loginNorm: 'agg-2' });
+    store.insertSession({ tokenHash: 'agg-s', userId: first.id, expiresAt: FUTURE, remember: false });
+    store.insertQuizAttempt({ userId: first.id, nodeId: 'n1', score: 80, passed: true });
+    store.insertQuizAttempt({ userId: second.id, nodeId: 'n1', score: 50, passed: false });
+    store.upsertActivityDay(second.id, '2026-12-02');
+
+    expect(store.activeSessionCounts(NOW)).toEqual({ [first.id]: 1 });
+    expect(store.quizAttemptCountsByUser()).toEqual({ [first.id]: 1, [second.id]: 1 });
+    expect(store.lastActivityDaysByUser()).toEqual({ [second.id]: '2026-12-02' });
   });
 });
 

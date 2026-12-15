@@ -27,6 +27,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Sanitize contract
+        run: npm run verify:sanitize
+
       - name: Tests
         run: npm test
 
