@@ -853,4 +853,453 @@
     @media (prefers-reduced-motion: reduce) {
       .meridian *, .meridian *::before, .meridian *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
     }
+
+    /* ── Auth portal · «Врата Меридиана» ───────────────────────────── */
+    .meridian.auth-portal {
+      position: relative;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .meridian .auth-portal__veil {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(58% 54% at 28% 42%, color-mix(in oklch, var(--ds-accent) 11%, transparent), transparent 68%),
+        linear-gradient(180deg, color-mix(in oklch, var(--ds-bg) 10%, transparent), color-mix(in oklch, var(--ds-bg) 58%, transparent));
+    }
+    .meridian .auth-topbar {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      max-width: min(1320px, 94vw);
+      padding: 17px clamp(0px, 2vw, 18px);
+    }
+    .meridian .auth-topbar__actions { display: flex; align-items: center; gap: 10px; }
+    .meridian .auth-portal__main {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      width: 100%;
+      max-width: min(1320px, 94vw);
+      margin-inline: auto;
+      padding: clamp(18px, 3.2vw, 44px) clamp(0px, 2vw, 18px) clamp(26px, 4vw, 52px);
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(380px, 0.92fr);
+      gap: clamp(26px, 4vw, 64px);
+      align-items: center;
+    }
+    .meridian .auth-portal__story {
+      position: relative;
+      min-width: 0;
+      max-width: 620px;
+      animation: auth-rise 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    }
+    .meridian .auth-portal__name {
+      margin-top: 13px;
+      font-family: var(--font-display);
+      font-size: clamp(50px, 5.4vw, 86px);
+      line-height: 0.94;
+      letter-spacing: -0.03em;
+      font-weight: 600;
+      color: var(--ds-fg);
+      text-shadow: 0 12px 44px color-mix(in oklch, var(--ds-bg) 56%, transparent);
+    }
+    .meridian .auth-portal__lead {
+      margin-top: 16px;
+      max-width: 47ch;
+      font-size: clamp(14.5px, 1.15vw, 16.5px);
+      line-height: 1.58;
+      color: var(--ds-muted);
+    }
+    .meridian .auth-scene {
+      position: relative;
+      width: min(100%, 430px);
+      aspect-ratio: 1 / 1;
+      margin-top: 10px;
+    }
+    .meridian .auth-scene::before {
+      content: '';
+      position: absolute;
+      inset: 11%;
+      border-radius: 50%;
+      background: radial-gradient(circle, color-mix(in oklch, var(--ds-accent) 15%, transparent), transparent 68%);
+      filter: blur(20px);
+      animation: auth-aura 8s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .meridian .auth-astrolabe {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      filter: drop-shadow(0 24px 54px color-mix(in oklch, var(--ds-bg) 46%, transparent));
+    }
+    .meridian .auth-astrolabe .auth-ring {
+      fill: none;
+      stroke: var(--ds-border-strong);
+      stroke-width: 1;
+      opacity: 0.62;
+    }
+    .meridian .auth-astrolabe .auth-ring--soft { stroke: var(--ds-border); opacity: 0.5; }
+    .meridian .auth-astrolabe .auth-ring--dash {
+      stroke: var(--ds-accent);
+      stroke-dasharray: 1 9;
+      opacity: 0.52;
+    }
+    .meridian .auth-astrolabe .auth-orbit {
+      fill: none;
+      stroke: var(--ds-border-strong);
+      stroke-width: 0.9;
+      stroke-dasharray: 3 10;
+      opacity: 0.5;
+      vector-effect: non-scaling-stroke;
+    }
+    .meridian .auth-astrolabe .auth-orbit--strong {
+      stroke: var(--ds-accent);
+      stroke-dasharray: 1 8;
+      opacity: 0.45;
+    }
+    .meridian .auth-astrolabe__spin {
+      transform-box: view-box;
+      transform-origin: 50% 50%;
+    }
+    .meridian .auth-astrolabe__spin--slow { animation: auth-spin 96s linear infinite; }
+    .meridian .auth-astrolabe__spin--reverse { animation: auth-spin-reverse 118s linear infinite; }
+    .meridian .auth-satellite {
+      fill: var(--ds-accent);
+      filter: drop-shadow(0 0 6px var(--ds-accent));
+    }
+    .meridian .auth-satellite--soft { fill: var(--ds-fg); opacity: 0.6; }
+    .meridian .auth-astrolabe__tick { stroke: var(--ds-faint); stroke-width: 0.8; opacity: 0.42; }
+    .meridian .auth-astrolabe__spoke {
+      stroke: var(--ds-border-strong);
+      stroke-width: 0.8;
+      stroke-dasharray: 2 7;
+      opacity: 0.42;
+      animation: auth-dash 18s linear infinite;
+    }
+    .meridian .auth-astrolabe__node-halo {
+      fill: none;
+      stroke: var(--ds-accent);
+      stroke-width: 1;
+      opacity: 0.35;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: auth-node-pulse 5.4s ease-in-out infinite;
+      animation-delay: calc(var(--i, 0) * -0.45s);
+    }
+    .meridian .auth-astrolabe__node-core {
+      fill: var(--ds-accent);
+      filter: drop-shadow(0 0 5px color-mix(in oklch, var(--ds-accent) 70%, transparent));
+    }
+    .meridian .auth-astrolabe__core-halo {
+      fill: color-mix(in oklch, var(--ds-accent) 15%, transparent);
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: auth-core-breathe 7s ease-in-out infinite;
+    }
+    .meridian .auth-astrolabe__core-ring { fill: none; stroke: var(--ds-accent); stroke-width: 1; opacity: 0.7; }
+    .meridian .auth-astrolabe__core-star {
+      fill: var(--ds-accent);
+      filter: drop-shadow(0 0 10px color-mix(in oklch, var(--ds-accent) 62%, transparent));
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: auth-star 6s ease-in-out infinite;
+    }
+    .meridian .auth-scene__tag {
+      position: absolute;
+      padding: 5px 9px;
+      border: 1px solid var(--ds-border);
+      border-radius: 999px;
+      background: color-mix(in oklch, var(--ds-bg) 62%, transparent);
+      backdrop-filter: blur(8px);
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ds-muted);
+      white-space: nowrap;
+      box-shadow: 0 8px 20px -14px var(--ds-shadow);
+      animation: auth-tag-float 9s ease-in-out infinite;
+    }
+    .meridian .auth-scene__tag.t1 { top: 6%; left: 1%; }
+    .meridian .auth-scene__tag.t2 { top: 21%; right: 0; animation-delay: -2.2s; }
+    .meridian .auth-scene__tag.t3 { bottom: 22%; left: 0; animation-delay: -4.4s; }
+    .meridian .auth-scene__tag.t4 { bottom: 5%; right: 2%; animation-delay: -6.6s; }
+    .meridian .auth-portal__metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 12px;
+    }
+    .meridian .auth-metric {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      border: 1px solid var(--ds-border);
+      border-radius: 999px;
+      background: color-mix(in oklch, var(--ds-surface) 56%, transparent);
+      backdrop-filter: blur(10px);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ds-muted);
+    }
+    .meridian .auth-metric::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--ds-accent);
+      box-shadow: 0 0 8px var(--ds-accent);
+    }
+    .meridian .auth-scene__caption {
+      margin-top: 9px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ds-faint);
+    }
+    .meridian .auth-portal__panel {
+      position: relative;
+      display: flex;
+      justify-content: flex-end;
+      animation: auth-rise 0.7s 0.08s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    }
+    .meridian .auth-card {
+      position: relative;
+      width: 100%;
+      max-width: 464px;
+      padding: clamp(23px, 2.8vw, 34px);
+      border: 1px solid color-mix(in oklch, var(--ds-accent) 22%, var(--ds-border));
+      border-radius: 22px;
+      background: linear-gradient(
+        160deg,
+        color-mix(in oklch, var(--ds-surface) 86%, transparent),
+        color-mix(in oklch, var(--ds-surface-2) 74%, transparent)
+      );
+      box-shadow: 0 30px 80px -30px var(--ds-shadow), inset 0 1px 0 color-mix(in oklch, var(--ds-fg) 12%, transparent);
+      backdrop-filter: blur(22px) saturate(120%);
+      overflow: hidden;
+    }
+    .meridian .auth-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(90% 50% at 100% 0%, color-mix(in oklch, var(--ds-accent) 14%, transparent), transparent 60%);
+      opacity: 0.8;
+    }
+    .meridian .auth-card > * { position: relative; z-index: 1; }
+    .meridian .auth-card__head .eyebrow { color: var(--ds-accent); }
+    .meridian .auth-card__title {
+      margin-top: 9px;
+      font-family: var(--font-display);
+      font-size: clamp(30px, 2.9vw, 38px);
+      font-weight: 600;
+      line-height: 1.05;
+      color: var(--ds-fg);
+    }
+    .meridian .auth-card__lead {
+      margin-top: 9px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--ds-muted);
+    }
+    .meridian .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      margin-top: 20px;
+    }
+    .meridian .auth-form .field { gap: 6px; }
+    .meridian .auth-form .label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ds-muted);
+    }
+    .meridian .auth-form .label span { color: var(--ds-accent); }
+    .meridian .auth-form .input {
+      width: 100%;
+      height: 46px;
+      padding: 0 14px 0 40px;
+      border-radius: 11px;
+      border: 1px solid var(--ds-border);
+      background: color-mix(in oklch, var(--ds-bg) 48%, var(--ds-surface));
+      color: var(--ds-fg);
+      font-family: var(--font-body);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+    .meridian .auth-form .input:hover { border-color: var(--ds-border-strong); }
+    .meridian .auth-form .input:focus {
+      border-color: var(--ds-accent);
+      box-shadow: 0 0 0 3px color-mix(in oklch, var(--ds-accent) 18%, transparent);
+      background: color-mix(in oklch, var(--ds-bg) 34%, var(--ds-surface));
+    }
+    .meridian .auth-form .input[aria-invalid='true'] { border-color: color-mix(in oklch, var(--ds-bad) 55%, var(--ds-border)); }
+    .meridian .auth-field-icon { color: var(--ds-accent); opacity: 0.82; width: 16px; height: 16px; }
+    .meridian .auth-form .field > p {
+      margin-top: 1px;
+      font-family: var(--font-body);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--ds-faint);
+    }
+    .meridian .auth-remember {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12.5px;
+      color: var(--ds-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .meridian .auth-remember input[type='checkbox'] {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--ds-accent);
+      cursor: pointer;
+    }
+    .meridian .auth-error {
+      padding: 10px 12px;
+      border: 1px solid color-mix(in oklch, var(--ds-bad) 40%, var(--ds-border));
+      border-radius: 10px;
+      background: color-mix(in oklch, var(--ds-bad) 10%, transparent);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ds-bad);
+    }
+    .meridian .auth-form .btn.auth-submit {
+      width: 100%;
+      min-height: 46px;
+      margin-top: 1px;
+      padding-inline: 16px;
+      border-radius: 11px;
+      font-size: 13.5px;
+      letter-spacing: 0.01em;
+      box-shadow: 0 14px 30px -16px color-mix(in oklch, var(--ds-accent) 65%, transparent);
+    }
+    .meridian .auth-form .btn.auth-submit:hover:not(:disabled) {
+      box-shadow: 0 18px 34px -16px color-mix(in oklch, var(--ds-accent) 78%, transparent);
+    }
+    .meridian .auth-submit svg { transition: transform 0.18s ease; }
+    .meridian .auth-submit:hover:not(:disabled) svg { transform: translateX(2px); }
+    .meridian .auth-switch {
+      margin-top: 17px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ds-muted);
+    }
+    .meridian .auth-link {
+      color: var(--ds-accent);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .meridian .auth-link:hover { border-color: var(--ds-accent); color: var(--ds-fg); }
+    .meridian .auth-portal__foot {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      width: 100%;
+      max-width: min(1320px, 94vw);
+      margin-inline: auto;
+      padding: 0 clamp(0px, 2vw, 18px) 20px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: var(--ds-faint);
+    }
+
+    @keyframes auth-rise {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes auth-spin { to { transform: rotate(360deg); } }
+    @keyframes auth-spin-reverse { to { transform: rotate(-360deg); } }
+    @keyframes auth-dash { to { stroke-dashoffset: -180; } }
+    @keyframes auth-node-pulse {
+      0%, 100% { transform: scale(1); opacity: 0.32; }
+      50% { transform: scale(1.6); opacity: 0.86; }
+    }
+    @keyframes auth-core-breathe {
+      0%, 100% { transform: scale(1); opacity: 0.82; }
+      50% { transform: scale(1.09); opacity: 1; }
+    }
+    @keyframes auth-star {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.08); opacity: 1; }
+    }
+    @keyframes auth-aura {
+      0%, 100% { transform: scale(0.97); opacity: 0.72; }
+      50% { transform: scale(1.07); opacity: 1; }
+    }
+    @keyframes auth-tag-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    @media (max-width: 1120px) {
+      .meridian .auth-scene__tag { display: none; }
+    }
+    @media (max-width: 1020px) {
+      .meridian .auth-portal__main {
+        grid-template-columns: 1fr;
+        gap: 22px;
+        max-width: min(620px, 92vw);
+        padding-top: 12px;
+        padding-bottom: 30px;
+      }
+      .meridian .auth-portal__story {
+        max-width: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .meridian .auth-portal__lead { max-width: 52ch; }
+      .meridian .auth-scene { width: min(320px, 68vw); }
+      .meridian .auth-portal__metrics { justify-content: center; }
+      .meridian .auth-portal__panel { justify-content: center; }
+      .meridian .auth-card { max-width: 520px; }
+      .meridian .auth-topbar { max-width: min(620px, 92vw); }
+      .meridian .auth-portal__foot { max-width: min(620px, 92vw); justify-content: center; text-align: center; }
+    }
+    @media (max-width: 560px) {
+      .meridian .auth-topbar { padding: 13px 0; }
+      .meridian .auth-topbar .brand-sub { display: none; }
+      .meridian .auth-portal__main { max-width: 100%; padding-inline: 16px; gap: 16px; }
+      .meridian .auth-portal__name { font-size: clamp(40px, 12.4vw, 56px); margin-top: 9px; }
+      .meridian .auth-portal__lead { margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+      .meridian .auth-scene { width: min(236px, 68vw); margin-top: 2px; }
+      .meridian .auth-portal__metrics { gap: 6px; margin-top: 6px; }
+      .meridian .auth-metric { padding: 5px 8px; font-size: 8px; }
+      .meridian .auth-scene__caption { display: none; }
+      .meridian .auth-card { padding: 20px 17px; border-radius: 18px; }
+      .meridian .auth-card__title { font-size: 30px; }
+      .meridian .auth-card__lead { font-size: 12.5px; }
+      .meridian .auth-form { gap: 13px; margin-top: 16px; }
+      .meridian .auth-form .input { height: 44px; font-size: 16px; }
+      .meridian .auth-switch { margin-top: 14px; }
+      .meridian .auth-portal__foot { padding: 0 16px 16px; font-size: 8.5px; }
+    }
   

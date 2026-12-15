@@ -61,7 +61,12 @@ export function AtlasBackdrop({ soft = false }: AtlasBackdropProps) {
       root.style.setProperty('--my', '0');
       return;
     }
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
 
     let frame = 0;
     let pointerX = 0;

@@ -2,14 +2,15 @@
  * Первичное наполнение дерева.
  *
  * Сид применяется только к пустой базе и никогда не перетирает прогресс.
- * 12 веток, 141 узел, 40 узлов с полноценным контентом и квизами, 8 достижений.
- * Все даты в БД — ISO (машинный формат); человеку они показываются как ДД.ММ.ГГГГ.
+ * Источник истины — снимок проверенной живой БД (seed-snapshot.ts): 12 веток,
+ * 141 узел (40 published + 101 soon), полный контент, практика и квизы с
+ * объяснениями, 8 достижений. Все даты в БД — ISO (машинный формат);
+ * человеку они показываются как ДД.ММ.ГГГГ.
  */
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BranchStatus, Quiz } from '@skill-tree/shared';
 import { loadConfig } from './config';
 import {
   nodeInputFromDetail,
@@ -23,15 +24,11 @@ import {
 } from './db';
 import { openSqlite, type SqliteDatabase } from './sqlite';
 import { logError, logInfo, logWarn } from './logger';
-import { QUIZ_BANK } from './quiz-bank';
-import { RICH_NODES } from './seed-content';
 import {
-  ACHIEVEMENTS,
-  BRANCHES,
-  NODE_TITLES,
-  type RichSpec,
-  type SeedQuiz,
-} from './seed-data';
+  SEED_ACHIEVEMENT_SNAPSHOT,
+  SEED_BRANCH_SNAPSHOT,
+  SEED_NODE_SNAPSHOT,
+} from './seed-snapshot';
 
 /** Результат применения сида. */
 export interface SeedResult {
@@ -41,70 +38,12 @@ export interface SeedResult {
   achievements: number;
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
+const SNAPSHOT_NODES = new Map(SEED_NODE_SNAPSHOT.map((node) => [node.id, node]));
 
-function markdown(spec: RichSpec): string {
-  const parts: string[] = [spec.lead, '', '## Ключевые идеи', ''];
-  for (const point of spec.points) {
-    parts.push(`- ${point}`);
-  }
-  if (spec.table) {
-    parts.push('', `## ${spec.table.title}`, '');
-    parts.push(`| ${spec.table.headers.join(' | ')} |`);
-    parts.push(`| ${spec.table.headers.map(() => '---').join(' | ')} |`);
-    for (const row of spec.table.rows) {
-      parts.push(`| ${row.join(' | ')} |`);
-    }
-  }
-  if (spec.code) {
-    parts.push('', `## ${spec.code.title}`, '', `~~~${spec.code.lang}`);
-    parts.push(...spec.code.lines);
-    parts.push('~~~');
-  }
-  parts.push('', '## Что запомнить', '');
-  for (const takeaway of spec.takeaways) {
-    parts.push(`- ${takeaway}`);
-  }
-  return `${parts.join('\n')}\n`;
-}
-
-function practiceMarkdown(spec: RichSpec): string {
-  return ['## Чек-лист практики', '', ...spec.practice.map((item) => `- [ ] ${item}`)].join('\n');
-}
-
-function resourcesMarkdown(spec: RichSpec): string {
-  if (spec.resources.length === 0) {
-    return '';
-  }
-  return [
-    '## Материалы',
-    '',
-    ...spec.resources.map((resource) => {
-      const note = resource.note ? ` — ${resource.note}` : '';
-      return resource.url ? `- [${resource.title}](${resource.url})${note}` : `- ${resource.title}${note}`;
-    }),
-  ].join('\n');
-}
-
-/** Присваивает вопросам стабильные id вида `<nodeId>-q<N>`. */
-function toQuiz(nodeId: string, questions: readonly SeedQuiz[]): Quiz[] {
-  return questions.map((question, index) => ({
-    id: `${nodeId}-q${pad(index + 1)}`,
-    ...question,
-  })) as Quiz[];
-}
-
-/** Для новых БД расширенный банк имеет приоритет над старыми вопросами узла. */
-function quizQuestions(nodeId: string, spec: RichSpec): Quiz[] {
-  return toQuiz(nodeId, QUIZ_BANK[nodeId] ?? spec.quiz);
-}
-
-/** Готовый JSON квиза для узла; null — узел не покрыт расширенным банком. */
+/** Готовый JSON квиза для узла из проверенного снимка; null — узла нет в снимке. */
 function quizJsonFor(nodeId: string): string | null {
-  const questions = QUIZ_BANK[nodeId];
-  return questions ? JSON.stringify(toQuiz(nodeId, questions)) : null;
+  const node = SNAPSHOT_NODES.get(nodeId);
+  return node ? JSON.stringify(node.quiz) : null;
 }
 
 interface QuizUpdate {
@@ -112,7 +51,7 @@ interface QuizUpdate {
   quizJson: string;
 }
 
-/** Список опубликованных узлов, чей квиз отличается от расширенного банка. */
+/** Список опубликованных узлов, чей квиз отличается от проверенного снимка. */
 function listQuizCandidates(db: SqliteDatabase): QuizUpdate[] {
   const rows = db
     .prepare("SELECT id, quiz_json AS quizJson FROM nodes WHERE status = 'published'")
@@ -127,76 +66,35 @@ function listQuizCandidates(db: SqliteDatabase): QuizUpdate[] {
   return result;
 }
 
-/** Собирает узлы ветки: rich-узлы публикуются, остальные остаются «скоро». */
+/** Собирает 141 узел из снимка живой БД: статусы, позиции, зависимости и квизы. */
 function buildNodes(): NodeInput[] {
-  const result: NodeInput[] = [];
-  let globalIndex = 0;
-
-  for (const [branchIndex, branch] of BRANCHES.entries()) {
-    const titles = NODE_TITLES[branch.id] ?? [];
-    let previousPublished: string | null = null;
-
-    for (const [nodeIndex, title] of titles.entries()) {
-      const nodeId = `${branch.id}-${pad(nodeIndex + 1)}`;
-      const spec = RICH_NODES[nodeId];
-      const status: BranchStatus = spec ? 'published' : 'soon';
-      const achievement = ACHIEVEMENTS.find((item) => item.id === `branch-${branch.id}`);
-      const isLastRich = Boolean(spec) && nodeIndex === titles.length - 1;
-
-      result.push({
-        id: nodeId,
-        branchId: branch.id,
-        title,
-        summary: spec ? spec.lead.slice(0, 220) : `${title} — материал готовится.`,
-        contentMd: spec ? markdown(spec) : '',
-        practiceMd: spec ? practiceMarkdown(spec) : '',
-        resourcesMd: spec ? resourcesMarkdown(spec) : '',
-        tier: Math.floor(nodeIndex / 3) + 1,
-        xp: spec ? 20 : 10,
-        requires: previousPublished ? [previousPublished] : [],
-        requiredLevel: branch.requiredLevel,
-        positionX: (globalIndex % 12) * 200 - 1100 + (branchIndex % 3) * 7,
-        positionY: Math.floor(globalIndex / 12) * 170 - 550 + (branchIndex % 5) * 11,
-        status,
-        achievementId: isLastRich && achievement ? achievement.id : null,
-        sortOrder: nodeIndex,
-        quiz: spec ? quizQuestions(nodeId, spec) : [],
-      });
-
-      globalIndex += 1;
-      if (spec) {
-        previousPublished = nodeId;
-      }
-    }
-  }
-
-  return result;
+  return SEED_NODE_SNAPSHOT.map((node) => ({
+    id: node.id,
+    branchId: node.branchId,
+    title: node.title,
+    summary: node.summary,
+    contentMd: node.contentMd,
+    practiceMd: node.practiceMd,
+    resourcesMd: node.resourcesMd,
+    tier: node.tier,
+    xp: node.xp,
+    requires: [...node.requires],
+    requiredLevel: node.requiredLevel,
+    positionX: node.positionX,
+    positionY: node.positionY,
+    status: node.status,
+    achievementId: node.achievementId,
+    sortOrder: node.sortOrder,
+    quiz: node.quiz,
+  }));
 }
 
 function buildBranches(): BranchInput[] {
-  return BRANCHES.map((branch) => ({
-    id: branch.id,
-    title: branch.title,
-    icon: branch.icon,
-    color: branch.color,
-    description: branch.description,
-    positionX: branch.positionX,
-    positionY: branch.positionY,
-    requiredLevel: branch.requiredLevel,
-    status: 'published' as const,
-    sortOrder: branch.sortOrder,
-  }));
+  return SEED_BRANCH_SNAPSHOT.map((branch) => ({ ...branch }));
 }
 
 function buildAchievements(): AchievementInput[] {
-  return ACHIEVEMENTS.map((achievement) => ({
-    id: achievement.id,
-    title: achievement.title,
-    description: achievement.description,
-    icon: achievement.icon,
-    conditionJson: achievement.conditionJson,
-    hidden: achievement.hidden,
-  }));
+  return SEED_ACHIEVEMENT_SNAPSHOT.map((achievement) => ({ ...achievement }));
 }
 
 /**
@@ -274,6 +172,7 @@ function applyQuizUpdates(store: Store, candidates: readonly QuizUpdate[]): numb
 /** Dry-run читает существующий файл БД в read-only режиме и ничего не пишет. */
 function dryRunQuizCandidates(dbFile: string): QuizUpdate[] {
   if (dbFile === ':memory:' || !existsSync(dbFile)) {
+    logWarn('seed-quiz', 'файл БД не найден — dry-run пропущен', { dbFile });
     return [];
   }
   const db = openSqlite(dbFile, { readOnly: true });
@@ -332,7 +231,10 @@ const SEED_USAGE = `seed — первичное наполнение дерев�
 Использование:
   npm run seed --workspace server
   npm run seed --workspace server -- --quiz-only [--apply]
-  npm run seed --workspace server -- --help`;
+  npm run seed --workspace server -- --help
+
+Внимание: --quiz-only --apply перезаписывает quiz_json published-узлов данными
+из снимка, включая ручные правки администратора. Запускайте осознанно или на копии БД.`;
 
 /** Обычный запуск `npm run seed`: применяет сид, если в БД ещё нет ветвей. */
 function runSeedCli(args: readonly string[]): void {
