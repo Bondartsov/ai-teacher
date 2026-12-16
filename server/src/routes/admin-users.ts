@@ -111,6 +111,7 @@ function buildStats(ctx: AppContext, user: UserRecord): UserStats {
     completedCount: progress.completedNodes.length,
     nodesTotal: nodes.length,
     attemptsCount: summary.count,
+    passedQuizCount: summary.passedQuizCount,
     averageScore:
       summary.averageScore === null ? null : Math.round(summary.averageScore * 100) / 100,
     bestScores: ctx.store.bestQuizScores(user.id),

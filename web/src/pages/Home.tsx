@@ -284,7 +284,7 @@ function HeroOrbit({ branches }: { branches: Branch[] }) {
             />
           ))}
         </div>
-        <div className="orbit-core">
+        <div className="orbit-core" data-label={ru.home.orbitBranches(branches.length)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
             <path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6Z" />
           </svg>
@@ -647,7 +647,7 @@ export function Home() {
     return (
       <section className="section hero">
         <div className="container">
-          <p className="eyebrow">{ru.home.eyebrow}</p>
+          <p className="eyebrow">{ru.home.eyebrow()}</p>
           <div className="skeleton mt-5 h-16 w-3/4" />
           <div className="skeleton mt-3 h-4 w-1/2" />
           <div className="skeleton mt-10 h-64 w-full" />
@@ -706,7 +706,7 @@ export function Home() {
       <section className="section hero">
         <div className="container hero-grid">
           <div className="hero-copy">
-            <p className="eyebrow">{ru.home.eyebrow}</p>
+            <p className="eyebrow">{ru.home.eyebrow(visibleBranches.length)}</p>
             <h1>
               {ru.home.title} {ru.home.titleAccent}
             </h1>

@@ -4,6 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -41,7 +42,16 @@ describe('seed CLI', () => {
     expect(first.status).toBe(0);
     expect(first.stdout).toContain('"seeded":true');
     expect(first.stdout).toContain('"branches":12');
-    expect(first.stdout).toContain('"nodes":141');
+    expect(first.stdout).toContain('"nodes":170');
+    expect(first.stdout).toContain('"achievements":8');
+
+    const db = new Database(dbFile, { readonly: true });
+    try {
+      const statuses = db.prepare('SELECT status, COUNT(*) AS count FROM nodes GROUP BY status').all();
+      expect(statuses).toEqual([{ status: 'published', count: 170 }]);
+    } finally {
+      db.close();
+    }
 
     const second = runSeed(dbFile);
     expect(second.status).toBe(0);

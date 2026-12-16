@@ -33,7 +33,7 @@ interface AuthPortalProps {
 
 /**
  * Общий портал входа и регистрации в стилистике Meridian: атлас на фоне,
- * астролябия из 12 ветвей, стеклянная карточка формы и переключение темы.
+ * декоративная астролябия, стеклянная карточка формы и переключение темы.
  */
 export function AuthPortal({ mode, title, lead, children, footer }: AuthPortalProps) {
   const [theme, setTheme] = useState<'dark' | 'light'>(readTheme);
@@ -48,6 +48,7 @@ export function AuthPortal({ mode, title, lead, children, footer }: AuthPortalPr
   }, [theme]);
 
   const kicker = mode === 'login' ? ru.auth.portalLoginKicker : ru.auth.portalRegisterKicker;
+  const portalLead = mode === 'login' ? ru.auth.portalLead : ru.auth.portalLeadRegister;
 
   return (
     <div className="meridian auth-portal">
@@ -92,7 +93,7 @@ export function AuthPortal({ mode, title, lead, children, footer }: AuthPortalPr
           <h1 id="auth-portal-name" className="auth-portal__name">
             {ru.auth.portalName}
           </h1>
-          <p className="auth-portal__lead">{ru.auth.portalLead}</p>
+          <p className="auth-portal__lead">{portalLead}</p>
 
           <div className="auth-scene" aria-hidden="true">
             <AuthAstrolabe />

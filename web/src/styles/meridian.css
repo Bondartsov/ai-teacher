@@ -157,9 +157,9 @@
     }
     .meridian .orbit-core svg { width: 26px; height: 26px; }
     .meridian .orbit-core::after {
-      content: '12 ВЕТВЕЙ'; position: absolute; bottom: -26px;
+      content: attr(data-label); position: absolute; bottom: -26px;
       font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.18em; color: var(--ds-faint);
-      white-space: nowrap;
+      white-space: nowrap; text-transform: uppercase;
     }
     .meridian .orbit-legend { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
     .meridian .legend-item { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-faint); }

@@ -29,6 +29,12 @@ vi.mock('@/hooks/useTree', () => {
     createdAt: '2026-12-01T09:00:00.000Z',
     updatedAt: '2026-12-01T09:00:00.000Z',
   };
+  const extraBranches = [1, 2].map((index) => ({
+    ...branch,
+    id: `b-${index + 1}`,
+    title: `Ветвь ${index + 1}`,
+    sortOrder: index,
+  }));
   const node = {
     id: 'n-1',
     branchId: 'b-1',
@@ -46,7 +52,12 @@ vi.mock('@/hooks/useTree', () => {
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
   };
-  const data = { branches: [branch], nodes: [node], achievements: [], quizPassThreshold: 80 };
+  const data = {
+    branches: [branch, ...extraBranches],
+    nodes: [node],
+    achievements: [],
+    quizPassThreshold: 80,
+  };
   return {
     useTree: () => ({ data, isLoading: false, isError: false, refetch: vi.fn() }),
   };
@@ -125,5 +136,15 @@ describe('Home URL → state', () => {
 
     await waitFor(() => expect(useAppStore.getState().selectedBranchId).toBe('b-1'));
     expect(useAppStore.getState().selectedNodeId).toBeNull();
+  });
+});
+
+describe('Home: подпись орбиты ветвей', () => {
+  it('hero-орбита получает фактическое число ветвей, а не константу 12', () => {
+    const { container } = renderHome('/');
+
+    const core = container.querySelector('.orbit-core');
+    expect(core?.getAttribute('data-label')).toBe('3 ветви');
+    expect(container.textContent).not.toContain('12 ветвей');
   });
 });

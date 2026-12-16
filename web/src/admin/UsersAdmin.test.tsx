@@ -73,6 +73,7 @@ const DETAIL: AdminUserDetail = {
     completedCount: 3,
     nodesTotal: 10,
     attemptsCount: 2,
+    passedQuizCount: 1,
     averageScore: 82,
     bestScores: { n1: 85 },
     activeDays: 1,
@@ -289,6 +290,91 @@ describe('UsersAdmin', () => {
 
     fireEvent.click(screen.getByRole('button', { name: ru.admin.users.revokeSessions }));
     await waitFor(() => expect(api.adminRevokeUserSessions).toHaveBeenCalledWith('u1'));
+  });
+
+  it('метрика «Квизов сдано» берёт stats.passedQuizCount, а не число ключей progress.quizPassed', async () => {
+    const detail: AdminUserDetail = {
+      ...DETAIL,
+      stats: { ...DETAIL.stats, passedQuizCount: 3, bestScores: { n1: 85, n2: 90, n3: 70 } },
+      progress: { ...DETAIL.progress, quizPassed: { n1: 85 } },
+    };
+    vi.mocked(api.adminUserDetail).mockResolvedValue(detail);
+
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+
+    await screen.findByLabelText(ru.admin.users.aliasLabel);
+    expect(screen.getByText(new RegExp(`${ru.admin.users.progressQuizzes} 3`))).toBeTruthy();
+  });
+
+  it('блок активности показывает xpGained и nodesCompleted из stats.activity', async () => {
+    const detail: AdminUserDetail = {
+      ...DETAIL,
+      stats: {
+        ...DETAIL.stats,
+        activeDays: 2,
+        activity: [
+          { day: '2026-12-01', xpGained: 15, nodesCompleted: 1 },
+          { day: '2026-12-02', xpGained: 40, nodesCompleted: 2 },
+        ],
+      },
+      // Верхнеуровневое activity сервер дублирует; блок берёт stats.activity.
+      activity: [],
+    };
+    vi.mocked(api.adminUserDetail).mockResolvedValue(detail);
+
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+
+    expect(await screen.findByText(ru.admin.users.activityDays(2))).toBeTruthy();
+    expect(screen.getByText('XP 15')).toBeTruthy();
+    expect(screen.getByText('XP 40')).toBeTruthy();
+    expect(screen.getByText(`${ru.admin.users.progressNodes.toLowerCase()}: 1`)).toBeTruthy();
+    expect(screen.getByText(`${ru.admin.users.progressNodes.toLowerCase()}: 2`)).toBeTruthy();
+  });
+
+  it('при пустой активности показывает 0 дней без пустого списка', async () => {
+    const detail: AdminUserDetail = {
+      ...DETAIL,
+      stats: { ...DETAIL.stats, activeDays: 0, activity: [] },
+      activity: [],
+    };
+    vi.mocked(api.adminUserDetail).mockResolvedValue(detail);
+
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+
+    expect(await screen.findByText(ru.admin.users.activityDays(0))).toBeTruthy();
+    const section = screen.getByText(ru.admin.users.activityTitle).closest('section');
+    expect(section).not.toBeNull();
+    expect(section?.querySelector('ul')).toBeNull();
+  });
+
+  it('блок активности показывает не больше 7 последних дней', async () => {
+    const days = Array.from({ length: 9 }, (_, index) => ({
+      day: `2026-12-0${index + 1}`,
+      xpGained: (index + 1) * 10,
+      nodesCompleted: 1,
+    }));
+    const detail: AdminUserDetail = {
+      ...DETAIL,
+      stats: { ...DETAIL.stats, activeDays: days.length, activity: days },
+      activity: days,
+    };
+    vi.mocked(api.adminUserDetail).mockResolvedValue(detail);
+
+    renderUsers();
+    await screen.findByText('alice');
+    fireEvent.click(screen.getByText('alice'));
+
+    expect(await screen.findByText(ru.admin.users.activityDays(9))).toBeTruthy();
+    const section = screen.getByText(ru.admin.users.activityTitle).closest('section');
+    expect(section?.querySelectorAll('li')).toHaveLength(7);
+    expect(screen.getByText('XP 90')).toBeTruthy();
+    expect(screen.queryByText('XP 20')).toBeNull();
   });
 
   it('N5: ошибка мутации показывает тост и не ломает список', async () => {

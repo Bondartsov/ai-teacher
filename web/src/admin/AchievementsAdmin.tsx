@@ -216,7 +216,7 @@ export function AchievementsAdmin() {
           </div>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label={ru.admin.achievements.icon} htmlFor="ach-icon">
+            <Field label={ru.admin.achievements.icon} hint={ru.admin.achievements.iconHint} htmlFor="ach-icon">
               <input
                 id="ach-icon"
                 className="input"

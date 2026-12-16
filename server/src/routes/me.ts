@@ -168,6 +168,7 @@ export function registerMeRoutes(app: FastifyInstance, ctx: AppContext): void {
         completedCount: progress.completedNodes.length,
         nodesTotal: nodes.length,
         attemptsCount: summary.count,
+        passedQuizCount: summary.passedQuizCount,
         averageScore:
           summary.averageScore === null ? null : Math.round(summary.averageScore * 100) / 100,
         // Источник правды — попытки квизов, а не клиентский quizPassed (N1).

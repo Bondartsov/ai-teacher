@@ -18,6 +18,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       CORS_HOSTS: ${CORS_HOSTS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      QUIZ_PASS_THRESHOLD: ${QUIZ_PASS_THRESHOLD:-80}
     volumes:
       - ./data:/app/data
     healthcheck:

@@ -37,6 +37,11 @@ export type UserStats = {
   completedCount: number;
   nodesTotal: number;
   attemptsCount: number;
+  /**
+   * Сколько уникальных узлов имеют пройденную попытку (passed = 1 на момент
+   * попытки; повторные сдачи того же узла и провалы счётчик не увеличивают).
+   */
+  passedQuizCount: number;
   /** Средний балл попыток; null — попыток ещё не было. */
   averageScore: number | null;
   /** Лучший балл по каждому узлу (0..100). */

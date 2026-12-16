@@ -241,7 +241,7 @@ export function BranchEditor() {
     <div>
       <AdminPageHeader
         title={isNew ? ru.admin.branches.create : ru.admin.branches.edit}
-        lead={ru.admin.branches.lead}
+        lead={ru.admin.branches.lead(branches.data?.length ?? 0)}
         actions={
           <>
             <Link to="/admin/branches" className="btn btn-ghost btn-sm" onClick={guardLeave}>

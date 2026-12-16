@@ -31,6 +31,8 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useTree } from '@/hooks/useTree';
 import { BranchIcon } from '@/components/BranchIcon';
 
+const HEATMAP_WEEKS = 12;
+
 const ACHIEVEMENT_ICON = {
   'first-steps': Sparkles,
   'five-nodes': Flame,
@@ -75,13 +77,15 @@ export function Profile() {
   const levelInfo = levelProgress(xp);
   const level = serverStats?.level ?? computeLevel(xp);
   const sp = skillPoints(level, progress.spentSkillPoints);
-  const quizCount = serverStats
-    ? Object.keys(serverStats.bestScores).length
-    : Object.keys(progress.quizPassed).length;
+  const localQuizCount = Object.keys(progress.quizPassed).length;
+  const quizCount =
+    typeof serverStats?.passedQuizCount === 'number'
+      ? serverStats.passedQuizCount
+      : localQuizCount;
   const achievements = useMemo(() => deriveAchievements(progress, nodes, level), [progress, nodes, level]);
   const unseen = achievements.filter((item) => item.earned && !item.seen);
   const heatmapDays = serverStats ? serverStats.activity.map((row) => row.day) : visits;
-  const heatmap = useMemo(() => buildHeatmapFromDays(heatmapDays, 12), [heatmapDays]);
+  const heatmap = useMemo(() => buildHeatmapFromDays(heatmapDays, HEATMAP_WEEKS), [heatmapDays]);
   const nodeTitle = (nodeId: string) => nodes.find((node) => node.id === nodeId)?.title ?? nodeId;
 
   const handleResetVisits = () => {
@@ -263,7 +267,9 @@ export function Profile() {
                   {ru.profile.activity}
                 </h2>
                 <p className="meta" style={{ marginTop: 6 }}>
-                  {ru.profile.activityLead}
+                  {serverStats
+                    ? ru.profile.activityLeadServer(HEATMAP_WEEKS)
+                    : ru.profile.activityLeadLocal(HEATMAP_WEEKS)}
                 </p>
               </div>
               {!serverStats ? (

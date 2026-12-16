@@ -107,6 +107,16 @@ export function UsersAdmin() {
   const canPrev = page > 1;
   const canNext = page * PAGE_LIMIT < total;
   const progress = detail.data?.progress;
+  const stats = detail.data?.stats;
+  // Сервер считает passedQuizCount по уникальным сданным узлам; fallback на
+  // старый формат прогресса — если поле отсутствует в ответе.
+  const passedQuizCount =
+    stats && typeof stats.passedQuizCount === 'number' && Number.isFinite(stats.passedQuizCount)
+      ? stats.passedQuizCount
+      : progress
+        ? Object.keys(progress.quizPassed).length
+        : 0;
+  const activity = stats?.activity ?? detail.data?.activity ?? [];
 
   return (
     <div className="users-admin">
@@ -386,7 +396,7 @@ export function UsersAdmin() {
                   <details className="users-progress">
                     <summary>
                       {ru.admin.users.progressTitle}: {ru.admin.users.progressNodes} {progress.completedNodes.length} ·{' '}
-                      {ru.admin.users.progressQuizzes} {Object.keys(progress.quizPassed).length} ·{' '}
+                      {ru.admin.users.progressQuizzes} {passedQuizCount} ·{' '}
                       {ru.admin.users.progressNotes} {Object.keys(progress.notes).length}
                     </summary>
                     <pre className="users-progress__pre">{JSON.stringify(progress, null, 2)}</pre>
@@ -415,18 +425,20 @@ export function UsersAdmin() {
 
                 <section className="users-mini-block">
                   <h3 className="users-mini-block__title">{ru.admin.users.activityTitle}</h3>
-                  <p className="users-hint">{ru.admin.users.activityDays(detail.data.activity.length)}</p>
-                  <ul className="users-mini-list">
-                    {[...detail.data.activity].reverse().slice(0, 7).map((row) => (
-                      <li key={row.day}>
-                        <span className="users-mini-list__time">{formatDate(row.day)}</span>
-                        <span>XP {row.xpGained}</span>
-                        <span>
-                          {ru.admin.users.progressNodes.toLowerCase()}: {row.nodesCompleted}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="users-hint">{ru.admin.users.activityDays(activity.length)}</p>
+                  {activity.length > 0 ? (
+                    <ul className="users-mini-list">
+                      {[...activity].reverse().slice(0, 7).map((row) => (
+                        <li key={row.day}>
+                          <span className="users-mini-list__time">{formatDate(row.day)}</span>
+                          <span>XP {formatNumber(row.xpGained)}</span>
+                          <span>
+                            {ru.admin.users.progressNodes.toLowerCase()}: {formatNumber(row.nodesCompleted)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </section>
 
                 <div className="users-actions">

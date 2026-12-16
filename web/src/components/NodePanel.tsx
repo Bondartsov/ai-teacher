@@ -434,7 +434,7 @@ export function NodePanel({ nodeId, onClose, onNavigate }: NodePanelProps) {
                   })}
                 </div>
               ) : (
-                <p className="practice-cap">{ru.node.emptyContent}</p>
+                <p className="practice-cap">{ru.node.emptyPractice}</p>
               )}
               <div className="drawer-progress">
                 <div className="progress-track">

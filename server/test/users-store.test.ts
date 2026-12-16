@@ -326,6 +326,46 @@ describe('quiz_attempts и activity_days', () => {
     expect(store.listQuizAttempts('missing')).toEqual([]);
   });
 
+  it('quizAttemptSummary: count/averageScore/passedQuizCount по уникальным сданным узлам', () => {
+    const user = createUser({ login: 'Сводка', loginNorm: 'сводка' });
+    // Пустая сводка: попыток нет.
+    expect(store.quizAttemptSummary(user.id)).toEqual({
+      count: 0,
+      averageScore: null,
+      passedQuizCount: 0,
+    });
+
+    // n1: 40/false, 80/true, 100/true; n2: 90/true.
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n1', score: 40, passed: false });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n1', score: 80, passed: true });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n1', score: 100, passed: true });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n2', score: 90, passed: true });
+
+    const summary = store.quizAttemptSummary(user.id);
+    expect(summary.count).toBe(4);
+    expect(summary.averageScore).toBe(77.5);
+    // Уникальные узлы с passed=1: n1 (две сдачи — один узел) и n2.
+    expect(summary.passedQuizCount).toBe(2);
+  });
+
+  it('quizAttemptSummary: только провалы → passedQuizCount=0, средний балл есть', () => {
+    const user = createUser({ login: 'Провалы', loginNorm: 'провалы' });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n1', score: 30, passed: false });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n1', score: 60, passed: false });
+    store.insertQuizAttempt({ userId: user.id, nodeId: 'n2', score: 50, passed: false });
+
+    const summary = store.quizAttemptSummary(user.id);
+    expect(summary.count).toBe(3);
+    expect(summary.averageScore).toBeCloseTo(140 / 3, 10);
+    expect(summary.passedQuizCount).toBe(0);
+    // Чужие попытки не влияют на сводку.
+    expect(store.quizAttemptSummary('missing')).toEqual({
+      count: 0,
+      averageScore: null,
+      passedQuizCount: 0,
+    });
+  });
+
   it('upsertActivityDay идемпотентен по дню и сохраняет непереданные поля', () => {
     const user = createUser({ login: 'Актив', loginNorm: 'актив' });
     store.upsertActivityDay(user.id, '2026-12-02', { xpGained: 50 });
@@ -340,6 +380,21 @@ describe('quiz_attempts и activity_days', () => {
     expect(store.listActivityDays(user.id, { from: '2026-12-02' })).toHaveLength(1);
     expect(store.listActivityDays(user.id, { to: '2026-12-01' })).toHaveLength(1);
     expect(store.listActivityDays(user.id, { from: '2026-12-03' })).toEqual([]);
+  });
+
+  it('addActivityDay прибавляет значения к дню, не задевая другие дни', () => {
+    const user = createUser({ login: 'Актив-плюс', loginNorm: 'актив-плюс' });
+    store.addActivityDay(user.id, '2026-12-02', { xpGained: 50, nodesCompleted: 1 });
+    store.addActivityDay(user.id, '2026-12-01', { nodesCompleted: 3 });
+    store.addActivityDay(user.id, '2026-12-02', { xpGained: 50, nodesCompleted: 1 });
+    // Отрицательные значения обнуляются, отсутствующие поля дают +0.
+    store.addActivityDay(user.id, '2026-12-02', { xpGained: -10, nodesCompleted: -5 });
+    store.addActivityDay(user.id, '2026-12-02', {});
+
+    expect(store.listActivityDays(user.id)).toEqual([
+      { userId: user.id, day: '2026-12-01', xpGained: 0, nodesCompleted: 3 },
+      { userId: user.id, day: '2026-12-02', xpGained: 100, nodesCompleted: 2 },
+    ]);
   });
 });
 

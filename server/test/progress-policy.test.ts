@@ -7,9 +7,10 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app';
 import type { Config } from '../src/config';
+import { utcToday } from '../src/days';
 import { openStore, type NodeInput, type Store } from '../src/db';
 import { setLogLevel } from '../src/logger';
 import { authHeaders, registerAndLogin } from './helpers/auth';
@@ -152,5 +153,100 @@ describe('попытки, активность и сброс прогресса'
     const progress = store.getProgress(userId);
     expect(progress?.completedNodes).toEqual([]);
     expect(typeof progress?.resetAt).toBe('string');
+
+    // Устаревший PUT без resetAt игнорируется ранним возвратом и не пишет активность.
+    const stale = await app.inject({
+      method: 'PUT',
+      url: '/api/progress',
+      headers: authHeaders(auth.cookie),
+      payload: { completedNodes: ['pub'], revision: 5 },
+    });
+    expect(stale.statusCode).toBe(200);
+    expect(stale.json().completedNodes).toEqual([]);
+    expect(store.listActivityDays(userId)).toEqual([]);
+  });
+
+  it('PUT /api/progress начисляет активность за новые узлы идемпотентно', async () => {
+    store.upsertNode({ ...makeNode('pub2', 'published'), xp: 25, sortOrder: 1 });
+    const auth = await registerAndLogin(app, 'Activity-Put');
+    const put = (completedNodes: string[]) =>
+      app.inject({
+        method: 'PUT',
+        url: '/api/progress',
+        headers: authHeaders(auth.cookie),
+        payload: { completedNodes, revision: 1 },
+      });
+
+    expect((await put(['pub'])).statusCode).toBe(200);
+    // Повторный тот же снимок не задваивает счётчики.
+    expect((await put(['pub'])).statusCode).toBe(200);
+    expect((await put(['pub', 'pub2'])).statusCode).toBe(200);
+
+    const stats = await app.inject({
+      method: 'GET',
+      url: '/api/me/stats',
+      headers: { cookie: auth.cookie },
+    });
+    expect(stats.statusCode).toBe(200);
+    const body = stats.json();
+    expect(body.activity).toEqual([{ day: utcToday(), xpGained: 35, nodesCompleted: 2 }]);
+    expect(body.xp).toBe(35);
+  });
+
+  it('падение addActivityDay откатывает saveProgress: PUT атомарен', async () => {
+    const auth = await registerAndLogin(app, 'Atomic-Put');
+    const userId = auth.user.id;
+    const body = { completedNodes: ['pub'], revision: 1 };
+    const spy = vi.spyOn(store, 'addActivityDay').mockImplementationOnce(() => {
+      throw new Error('activity write failed');
+    });
+    try {
+      const failed = await app.inject({
+        method: 'PUT',
+        url: '/api/progress',
+        headers: authHeaders(auth.cookie),
+        payload: body,
+      });
+      expect(failed.statusCode).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    // Транзакция откатила и прогресс, и активность.
+    expect(store.getProgress(userId)?.completedNodes ?? []).toEqual([]);
+    expect(store.listActivityDays(userId)).toEqual([]);
+
+    // Повторный PUT после сбоя проходит и начисляет ровно один раз.
+    const retry = await app.inject({
+      method: 'PUT',
+      url: '/api/progress',
+      headers: authHeaders(auth.cookie),
+      payload: body,
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().completedNodes).toEqual(['pub']);
+    expect(store.listActivityDays(userId)).toEqual([
+      { userId, day: utcToday(), xpGained: 10, nodesCompleted: 1 },
+    ]);
+  });
+
+  it('PUT /api/progress: узел не из публичного списка даёт 0 XP, но учитывается в nodesCompleted', async () => {
+    const auth = await registerAndLogin(app, 'Activity-Unknown');
+    const put = await app.inject({
+      method: 'PUT',
+      url: '/api/progress',
+      headers: authHeaders(auth.cookie),
+      payload: { completedNodes: ['draft'], revision: 1 },
+    });
+    expect(put.statusCode).toBe(200);
+
+    const stats = await app.inject({
+      method: 'GET',
+      url: '/api/me/stats',
+      headers: { cookie: auth.cookie },
+    });
+    expect(stats.statusCode).toBe(200);
+    expect(stats.json().activity).toEqual([
+      { day: utcToday(), xpGained: 0, nodesCompleted: 1 },
+    ]);
   });
 });

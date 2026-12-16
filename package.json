@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Skill Tree — интерактивный учебник по LLM-инженерии",
+  "description": "Древо навыков — интерактивная карта компетенций по ИИ",
   "workspaces": [
     "shared",
     "server",

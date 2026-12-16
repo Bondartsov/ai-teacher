@@ -537,6 +537,8 @@ describe('статистика и попытки', () => {
     expect(body.completedCount).toBe(1);
     expect(body.nodesTotal).toBe(1);
     expect(body.attemptsCount).toBe(2);
+    // n1 сдан попыткой 85 (passed=true); провал 79 счётчик не увеличивает.
+    expect(body.passedQuizCount).toBe(1);
     expect(body.averageScore).toBe(82);
     // N1: bestScores — из quiz_attempts (79, 85), а не из progress.quizPassed (80).
     expect(body.bestScores).toEqual({ n1: 85 });
@@ -556,6 +558,7 @@ describe('статистика и попытки', () => {
     });
     expect(empty.statusCode).toBe(200);
     expect(empty.json().attemptsCount).toBe(0);
+    expect(empty.json().passedQuizCount).toBe(0);
     expect(empty.json().averageScore).toBeNull();
     expect(empty.json().bestScores).toEqual({});
 
@@ -576,6 +579,63 @@ describe('статистика и попытки', () => {
     });
     expect(after.json().activeDays).toBe(1);
     expect(after.json().lastActivityDay).toBe(utcToday());
+  });
+
+  it('passedQuizCount: успех + провал по разным узлам дают 1, повторная сдача не растит счётчик', async () => {
+    store.upsertBranch({
+      id: 'br-stats',
+      title: 'Ветвь-2',
+      icon: '',
+      color: '#e8b15c',
+      description: null,
+      positionX: 0,
+      positionY: 0,
+      requiredLevel: 1,
+      status: 'published',
+      sortOrder: 0,
+    });
+    store.upsertNode(makeNode('n1', { branchId: 'br-stats' }));
+    store.upsertNode(makeNode('n2', { branchId: 'br-stats' }));
+
+    const auth = await registerAndLogin(app, 'Passed-Count-User');
+
+    const passedFirst = await app.inject({
+      method: 'POST',
+      url: '/api/quiz-attempts',
+      headers: authHeaders(auth.cookie),
+      payload: { nodeId: 'n1', score: 90 },
+    });
+    expect(passedFirst.statusCode).toBe(201);
+    expect(passedFirst.json().passed).toBe(true);
+
+    const failed = await app.inject({
+      method: 'POST',
+      url: '/api/quiz-attempts',
+      headers: authHeaders(auth.cookie),
+      payload: { nodeId: 'n2', score: 50 },
+    });
+    expect(failed.statusCode).toBe(201);
+    expect(failed.json().passed).toBe(false);
+
+    const retake = await app.inject({
+      method: 'POST',
+      url: '/api/quiz-attempts',
+      headers: authHeaders(auth.cookie),
+      payload: { nodeId: 'n1', score: 100 },
+    });
+    expect(retake.statusCode).toBe(201);
+
+    const stats = await app.inject({
+      method: 'GET',
+      url: '/api/me/stats',
+      headers: { cookie: auth.cookie },
+    });
+    expect(stats.statusCode).toBe(200);
+    const body = stats.json();
+    expect(body.attemptsCount).toBe(3);
+    // Уникальный сданный узел один (n1), несмотря на две успешные сдачи; n2 — провал.
+    expect(body.passedQuizCount).toBe(1);
+    expect(body.averageScore).toBe(80);
   });
 
   it('попытка по несуществующему узлу → 404, активность в будущем → 400', async () => {

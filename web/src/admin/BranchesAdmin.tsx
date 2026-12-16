@@ -63,7 +63,7 @@ export function BranchesAdmin() {
     <div>
       <AdminPageHeader
         title={ru.admin.branches.title}
-        lead={ru.admin.branches.lead}
+        lead={ru.admin.branches.lead(branches.data?.length ?? 0)}
         actions={
           <Link to="/admin/branches/new" className="btn btn-primary btn-sm">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />

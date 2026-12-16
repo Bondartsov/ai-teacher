@@ -290,7 +290,7 @@ describe('карточка и приватность admin-полей', () => {
     expect(card.statusCode).toBe(200);
     expect(card.json().user.adminAlias).toBe('alias-secret-value');
     expect(card.json().user.adminNote).toBe('note-secret-value');
-    expect(card.json().stats).toMatchObject({ attemptsCount: 0 });
+    expect(card.json().stats).toMatchObject({ attemptsCount: 0, passedQuizCount: 0 });
     expect(card.json().attempts).toEqual([]);
     expect(card.json().activity).toEqual([]);
     expect(card.json().progress).toMatchObject({ completedNodes: [] });
@@ -329,6 +329,37 @@ describe('карточка и приватность admin-полей', () => {
     expect(tree.statusCode).toBe(200);
     expect(tree.body).not.toContain('alias-secret-value');
     expect(tree.body).not.toContain('note-secret-value');
+  });
+
+  it('stats.passedQuizCount=1 после сданной попытки (провал и повтор не увеличивают)', async () => {
+    const target = await makeSessionUser('Stats-Passed');
+    store.insertQuizAttempt({
+      userId: target.user.id,
+      nodeId: 'n1',
+      score: 90,
+      passed: true,
+    });
+    store.insertQuizAttempt({
+      userId: target.user.id,
+      nodeId: 'n2',
+      score: 40,
+      passed: false,
+    });
+    // Повторная сдача того же узла n1 — уникальный сданный узел всё ещё один.
+    store.insertQuizAttempt({
+      userId: target.user.id,
+      nodeId: 'n1',
+      score: 100,
+      passed: true,
+    });
+
+    const card = await app.inject({
+      method: 'GET',
+      url: `/api/admin/users/${target.user.id}`,
+      headers: ADMIN_HEADERS,
+    });
+    expect(card.statusCode).toBe(200);
+    expect(card.json().stats).toMatchObject({ attemptsCount: 3, passedQuizCount: 1 });
   });
 
   it('PATCH с неизвестным полем (role) → 400 и роль не меняется', async () => {

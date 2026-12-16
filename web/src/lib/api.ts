@@ -149,7 +149,7 @@ const DEFAULT_TIMEOUT_MS = 25_000;
 function requireAdminToken(): string {
   const token = readAdminToken();
   if (!token) {
-    throw new ApiError(ru.errors.unauthorized, {
+    throw new ApiError(ru.errors.adminTokenRequired, {
       status: 401,
       code: 'UNAUTHORIZED',
     });

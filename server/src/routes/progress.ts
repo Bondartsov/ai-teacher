@@ -235,30 +235,54 @@ export function registerProgressRoutes(app: FastifyInstance, ctx: AppContext): v
         ctx.store,
         ProgressPatchSchema.parse(request.body ?? {}),
       );
-      const current = ctx.store.getProgress(userId) ?? emptyProgress();
-      // Сброс прогресса админом помечает снимок resetAt: старый клиентский
-      // pending с прежней меткой не воскрешает удалённые данные.
-      if (current.resetAt !== null && (patch.resetAt ?? null) !== current.resetAt) {
+      // Чтение, проверка resetAt, мерж и запись активности — в одной
+      // транзакции: параллельные PUT не видят устаревший current и не задваивают
+      // activity_days, а падение addActivityDay откатывает saveProgress.
+      const result = ctx.store.runInTransaction(() => {
+        const current = ctx.store.getProgress(userId) ?? emptyProgress();
+        // Сброс прогресса админом помечает снимок resetAt: старый клиентский
+        // pending с прежней меткой не воскрешает удалённые данные.
+        if (current.resetAt !== null && (patch.resetAt ?? null) !== current.resetAt) {
+          return { stale: true as const, progress: current };
+        }
+        const merged = mergeProgress(current, patch);
+        ctx.store.saveProgress(userId, merged);
+
+        // Активность дня: приращения только за реально новые узлы, чтобы
+        // повторный PUT с тем же снимком не задваивал счётчики. XP — по тем же
+        // публичным узлам, что /api/me/stats; неизвестный узел даёт 0 XP, но
+        // учитывается в nodesCompleted.
+        const completedBefore = new Set(current.completedNodes);
+        const added = merged.completedNodes.filter((id) => !completedBefore.has(id));
+        const xpById = new Map(
+          added.length === 0
+            ? []
+            : ctx.store.listPublicNodes().map((node) => [node.id, Math.max(0, node.xp)]),
+        );
+        const xpDelta = added.reduce((sum, id) => sum + (xpById.get(id) ?? 0), 0);
+        ctx.store.addActivityDay(userId, utcToday(), {
+          xpGained: xpDelta,
+          nodesCompleted: added.length,
+        });
+        return { stale: false as const, progress: merged };
+      });
+
+      if (result.stale) {
         logInfo('progress', 'stale progress after reset ignored', {
           requestId: request.id,
           userId,
         });
-        return current;
+        return result.progress;
       }
-      const merged = mergeProgress(current, patch);
-      ctx.store.saveProgress(userId, merged);
-
-      // Активность дня: идемпотентно, дефолтные нули не перетирают накопленное.
-      ctx.store.upsertActivityDay(userId, utcToday());
 
       logInfo('progress', 'progress saved', {
         requestId: request.id,
         userId,
-        completedNodes: merged.completedNodes.length,
-        quizPassed: Object.keys(merged.quizPassed).length,
-        notes: Object.keys(merged.notes).length,
+        completedNodes: result.progress.completedNodes.length,
+        quizPassed: Object.keys(result.progress.quizPassed).length,
+        notes: Object.keys(result.progress.notes).length,
       });
-      return merged;
+      return result.progress;
     },
   );
 }

@@ -66,12 +66,55 @@ const ICONS: Record<string, LucideIcon> = {
   graduation: GraduationCap,
 };
 
+/**
+ * Детектор эмодзи. Unicode property escapes конструируются через `new RegExp`
+ * в try/catch: в движках без поддержки `\p{...}` литерал упал бы на парсинге,
+ * поэтому fallback — «есть не-ASCII символ».
+ */
+let emojiRegex: RegExp;
+try {
+  emojiRegex = new RegExp('[\\p{Extended_Pictographic}\\uFE0F\\u200D\\u20E3]', 'u');
+} catch {
+  emojiRegex = /[^\x00-\x7F]/;
+}
+
+/** Возвращает true, если строка (после trim) содержит эмодзи-символ. */
+function isEmojiIcon(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && emojiRegex.test(trimmed);
+}
+
 interface BranchIconProps extends Omit<LucideProps, 'name'> {
   name?: string | null;
 }
 
-/** Иконка ветви по строке из БД. Неизвестное имя → Sparkles. */
+/** Иконка ветви по строке из БД: эмодзи — текстом, lucide-имя — SVG, иначе Sparkles. */
 export function BranchIcon({ name, ...props }: BranchIconProps) {
-  const Icon = (name && ICONS[name.toLowerCase()]) || Sparkles;
+  const trimmed = name?.trim() ?? '';
+
+  if (trimmed && isEmojiIcon(trimmed)) {
+    const { className, style, size } = props;
+    // `focusable` — SVG-атрибут; на span его нет в типах HTML, но оставляем для
+    // единообразия с lucide-веткой (в DOM уходит как есть).
+    const focusableAttr = { focusable: 'false' } as React.HTMLAttributes<HTMLSpanElement>;
+    return (
+      <span
+        aria-hidden="true"
+        {...focusableAttr}
+        className={className}
+        style={{ fontSize: size ?? '1em', lineHeight: 1, ...(style ?? {}) }}
+      >
+        {trimmed}
+      </span>
+    );
+  }
+
+  // hasOwnProperty отсекает '__proto__'/'constructor' — иначе вернётся
+  // не-Lucide объект/функция и рендер сломается.
+  const key = trimmed.toLowerCase();
+  const Icon =
+    trimmed !== '' && Object.prototype.hasOwnProperty.call(ICONS, key)
+      ? ICONS[key]
+      : Sparkles;
   return <Icon aria-hidden="true" focusable="false" {...props} />;
 }
