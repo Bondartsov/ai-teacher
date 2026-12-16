@@ -86,7 +86,7 @@ npm run admin:promote --workspace server -- --login <логин>
 | `npm run seed --workspace server` | Повторное применение сида из снимка `seed-snapshot.json` (только на пустой БД) |
 | `npm run seed --workspace server -- --quiz-only [--apply]` | Dry-run / обновление квизов published-узлов из снимка; с `--apply` перезаписывает ручные правки `quiz_json` |
 | `npm run admin:promote --workspace server -- --login <логин>` | Повышает пользователя до администратора (идемпотентно) |
-| `npm test` | Прогон Vitest: 361 тест в 53 файлах |
+| `npm test` | Прогон Vitest: 362 теста в 53 файлах |
 
 Проверки текущего `main` зелёные: `npm run typecheck`, `npm test`, `npm run build`, `npm run verify:sanitize` и health-check Docker. Конвейер CI описан в `.github/workflows/ci.yml` и запускает typecheck, проверку санитайза markdown, тесты и сборку.
 

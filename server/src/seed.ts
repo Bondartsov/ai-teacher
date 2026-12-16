@@ -51,7 +51,35 @@ interface QuizUpdate {
   quizJson: string;
 }
 
-/** Список опубликованных узлов, чей квиз отличается от проверенного снимка. */
+/** Канонический JSON для сравнения квизов без зависимости от порядка ключей. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function canonicalQuizJson(raw: string): string | null {
+  try {
+    return canonicalJson(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Список опубликованных узлов, чей квиз семантически отличается от снимка.
+ * Порядок ключей не важен: zod при импорте пересобирает объекты в порядке
+ * схемы (items/answer иначе, чем в снимке), и raw-сравнение давало бы
+ * ложных кандидатов на каждом checklist-вопросе.
+ */
 function listQuizCandidates(db: SqliteDatabase): QuizUpdate[] {
   const rows = db
     .prepare("SELECT id, quiz_json AS quizJson FROM nodes WHERE status = 'published'")
@@ -59,7 +87,8 @@ function listQuizCandidates(db: SqliteDatabase): QuizUpdate[] {
   const result: QuizUpdate[] = [];
   for (const row of rows) {
     const quizJson = quizJsonFor(row.id);
-    if (quizJson !== null && quizJson !== row.quizJson) {
+    if (quizJson === null) continue;
+    if (canonicalQuizJson(quizJson) !== canonicalQuizJson(row.quizJson)) {
       result.push({ id: row.id, quizJson });
     }
   }
