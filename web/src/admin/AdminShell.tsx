@@ -21,6 +21,7 @@ import { adminVerify, errorMessage, getTreeFull, isApiError } from '@/lib/api';
 import { useAppStore } from '@/store/useAppStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ToastHost } from '@/components/ToastHost';
+import { AtlasBackdrop } from '@/components/AtlasBackdrop';
 import { confirmLeaveDirty } from './dirtyGuard';
 import { ADMIN_KEYS } from './hooks';
 
@@ -34,6 +35,15 @@ const NAV = [
   { to: '/admin/data', label: ru.admin.nav.data, icon: Database, end: false },
   { to: '/admin/users', label: ru.admin.nav.progress, icon: Users, end: false },
 ] as const;
+
+/** Фон админки в стилистике Meridian: мягкий атлас без смешивания градиентов. */
+function AdminBackdrop() {
+  return (
+    <div className="meridian admin-backdrop" aria-hidden="true">
+      <AtlasBackdrop soft />
+    </div>
+  );
+}
 
 function TokenGate() {
   const setAdminToken = useAppStore((state) => state.setAdminToken);
@@ -60,87 +70,90 @@ function TokenGate() {
   });
 
   return (
-    <div className="grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="relative grid h-11 w-11 place-items-center">
-            <span className="absolute inset-0 rounded-full border border-brass/40" />
-            <span className="absolute inset-[7px] rounded-full border border-parchment/20" />
-            <span className="h-2.5 w-2.5 rounded-full bg-brass shadow-[0_0_16px_3px_rgba(232,177,92,0.45)]" />
-          </span>
-          <div>
-            <p className="eyebrow">{ru.admin.eyebrow}</p>
-            <h1 className="font-display text-2xl text-parchment">{ru.admin.title}</h1>
-          </div>
-        </div>
-
-        <form
-          className="surface p-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!value.trim()) {
-              setError(ru.admin.tokenMissing);
-              return;
-            }
-            verify.mutate(value.trim());
-          }}
-        >
-          <p className="text-sm leading-6 text-muted">{ru.admin.lead}</p>
-
-          <div className="mt-5 field">
-            <label htmlFor="admin-token" className="label">
-              {ru.admin.tokenLabel}
-            </label>
-            <div className="relative">
-              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-              <input
-                id="admin-token"
-                type={visible ? 'text' : 'password'}
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setError(null);
-                }}
-                placeholder={ru.admin.tokenPlaceholder}
-                className="input h-11 pl-9 pr-10 font-mono text-xs"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={Boolean(error)}
-                aria-describedby="admin-token-note"
-                disabled={verify.isPending}
-              />
-              <button
-                type="button"
-                onClick={() => setVisible((current) => !current)}
-                className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-faint hover:text-parchment"
-                aria-label={visible ? ru.common.close : ru.common.preview}
-              >
-                {visible ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-              </button>
+    <div className="admin-shell min-h-screen">
+      <AdminBackdrop />
+      <div className="grid min-h-screen place-items-center px-4 py-10">
+        <div className="w-full max-w-md">
+          <div className="mb-6 flex items-center gap-3">
+            <span className="relative grid h-11 w-11 place-items-center">
+              <span className="absolute inset-0 rounded-full border border-brass/40" />
+              <span className="absolute inset-[7px] rounded-full border border-parchment/20" />
+              <span className="h-2.5 w-2.5 rounded-full bg-brass shadow-[0_0_16px_3px_rgba(232,177,92,0.45)]" />
+            </span>
+            <div>
+              <p className="eyebrow">{ru.admin.eyebrow}</p>
+              <h1 className="font-display text-2xl text-parchment">{ru.admin.title}</h1>
             </div>
-            <p id="admin-token-note" className="text-[11px] leading-4 text-faint">
-              {ru.admin.tokenNote}
-            </p>
           </div>
 
-          {error ? (
-            <p className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
-              {error}
-            </p>
-          ) : null}
+          <form
+            className="surface p-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!value.trim()) {
+                setError(ru.admin.tokenMissing);
+                return;
+              }
+              verify.mutate(value.trim());
+            }}
+          >
+            <p className="text-sm leading-6 text-muted">{ru.admin.lead}</p>
 
-          <button type="submit" className="btn btn-primary mt-5 w-full" disabled={verify.isPending}>
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
-            {verify.isPending ? ru.common.loading : ru.admin.tokenSubmit}
-          </button>
-        </form>
+            <div className="mt-5 field">
+              <label htmlFor="admin-token" className="label">
+                {ru.admin.tokenLabel}
+              </label>
+              <div className="relative">
+                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+                <input
+                  id="admin-token"
+                  type={visible ? 'text' : 'password'}
+                  value={value}
+                  onChange={(event) => {
+                    setValue(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder={ru.admin.tokenPlaceholder}
+                  className="input h-11 pl-9 pr-10 font-mono text-xs"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby="admin-token-note"
+                  disabled={verify.isPending}
+                />
+                <button
+                  type="button"
+                  onClick={() => setVisible((current) => !current)}
+                  className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-faint hover:text-parchment"
+                  aria-label={visible ? ru.common.close : ru.common.preview}
+                >
+                  {visible ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                </button>
+              </div>
+              <p id="admin-token-note" className="text-[11px] leading-4 text-faint">
+                {ru.admin.tokenNote}
+              </p>
+            </div>
 
-        <div className="mt-4 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-faint">
-          <Link to="/" className="inline-flex items-center gap-1 transition-colors hover:text-brass">
-            {ru.nav.tree}
-            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
-          <span>{ru.footer.stage}</span>
+            {error ? (
+              <p className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <button type="submit" className="btn btn-primary mt-5 w-full" disabled={verify.isPending}>
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {verify.isPending ? ru.common.loading : ru.admin.tokenSubmit}
+            </button>
+          </form>
+
+          <div className="mt-4 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-faint">
+            <Link to="/" className="inline-flex items-center gap-1 transition-colors hover:text-brass">
+              {ru.nav.tree}
+              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+            <span>{ru.footer.stage}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -199,8 +212,11 @@ export function AdminShell() {
   if (!adminToken && !sessionAdmin) {
     if (authStatus === 'loading') {
       return (
-        <div className="grid min-h-screen place-items-center" role="status">
-          <p className="text-sm text-muted">{ru.common.loading}</p>
+        <div className="admin-shell min-h-screen">
+          <AdminBackdrop />
+          <div className="grid min-h-screen place-items-center" role="status">
+            <p className="text-sm text-muted">{ru.common.loading}</p>
+          </div>
         </div>
       );
     }
@@ -213,7 +229,8 @@ export function AdminShell() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="admin-shell min-h-screen">
+      <AdminBackdrop />
       <header className="sticky top-0 z-40 border-b border-[color:var(--line)] bg-ink-950/85 backdrop-blur-xl">
         <div className="shell flex flex-wrap items-center gap-3 py-3">
           <Link to="/admin" className="flex items-center gap-2.5" onClick={guardLeave}>
